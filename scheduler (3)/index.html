@@ -55,7 +55,7 @@
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        transition: opacity 0.6s ease, visibility 0.6s ease;
+        transition: opacity var(--splash-fade-duration, 200ms) ease, visibility var(--splash-fade-duration, 200ms) ease;
         font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       }
       #splash-screen.visible {
@@ -123,7 +123,9 @@
     <script>
       const splash = document.getElementById('splash-screen');
       if (splash) {
-        const customSplashDuration = 3000;
+        const splashDurationMs = 1000;
+        const splashFadeDurationMs = 200;
+        splash.style.setProperty('--splash-fade-duration', `${splashFadeDurationMs}ms`);
 
         function hideSplash() {
           splash.classList.add('hide');
@@ -140,7 +142,7 @@
         splash.classList.add('visible');
         splash.classList.remove('hide');
 
-        window.setTimeout(hideSplash, customSplashDuration);
+        window.setTimeout(hideSplash, splashDurationMs - splashFadeDurationMs);
       }
     </script>
     <script type="module" src="/src/main.tsx"></script>
