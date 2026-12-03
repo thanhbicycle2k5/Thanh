@@ -18,7 +18,7 @@ import {
 import { enUS, vi } from 'date-fns/locale';
 import { Plan, NotificationSound, WeekTransitionEffect, MusicPlaybackMode, MusicTrack, AIProvider, LocalAIModel } from './types';
 import { storage, normalizeSettings, defaultSettings, mergeSettingsForSync, getSettingsTimestamp } from './lib/storage';
-import { mergePlans, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations } from './lib/sync';
+import { mergePlans, reconcilePlans, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations } from './lib/sync';
 import { auth, db, signInWithGoogle, signOutUser, clearAuthState, onAuthChanged, cloudStorage, subscribePlans, subscribeSettings, subscribeWeekMetas, getWeeklyLeaderboardEntries, getLeaderboardEntry, saveLeaderboardEntry, subscribeSharedScheduleLinks, updateSharedScheduleOwnerLabel, settleRedirectAuth, createSharedSchedule, deleteSharedSchedule, deleteExpiredSharedSchedules, SharedScheduleLink } from './lib/firebase';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import { PRESET_TRACKS } from './lib/musicTracks';
@@ -1389,11 +1389,12 @@ function PlannerApp() {
       ]);
 
       const localPlans = storage.getPlans(uid);
-      const mergedPlans = mergePlans(localPlans, cloudPlans);
+      const mergedPlans = reconcilePlans(localPlans, cloudPlans, false);
       const mergedMetas = { ...cloudMetas, ...storage.getWeekMetas(uid) };
       const localSettings = storage.getSettings(uid);
       const mergedSettings = mergeSettingsForSync(localSettings, cloudSettings);
 
+      plansRef.current = mergedPlans;
       setPlans(mergedPlans);
       setWeekMetas(mergedMetas);
       setSettings(mergedSettings);
@@ -1429,7 +1430,7 @@ function PlannerApp() {
         cloudStorage.getSettings(uid).catch(() => ({})),
       ]);
 
-      const mergedPlans = mergePlans(localPlans, cloudPlans);
+      const mergedPlans = reconcilePlans(localPlans, cloudPlans, pendingPlans);
       const mergedMetas = { ...cloudMetas, ...localMetas };
       const mergedSettings = mergeSettingsForSync(localSettings, cloudSettings);
 
@@ -1619,6 +1620,9 @@ function PlannerApp() {
           : undefined;
         const anonymousSettingsFromStorage = storage.hasStoredSettings() ? storage.getSettings() : undefined;
         const hasPendingSync = firebaseUser ? storage.hasPendingSync(firebaseUser.uid) : false;
+        const hasPendingPlanChanges = firebaseUser
+          ? storage.hasPendingSyncFor(firebaseUser.uid, 'plans')
+          : false;
         const hasExistingLocalData = anonymousPlans.length > 0 || Object.keys(anonymousWeekMetas).length > 0 || storage.hasStoredSettings() || (firebaseUser ? storage.hasStoredSettings(firebaseUser.uid) : false);
         const currentPlansFallback = firebaseUser ? (localPlansForUid.length > 0 ? localPlansForUid : anonymousPlans) : anonymousPlans;
         const currentWeekMetasFallback = firebaseUser ? (Object.keys(localMetasForUid).length > 0 ? localMetasForUid : anonymousWeekMetas) : anonymousWeekMetas;
@@ -1718,10 +1722,10 @@ function PlannerApp() {
              }
 
              const storedPlans = storage.getPlans(firebaseUser.uid);
-             const initialPlans = mergePlans(
-               storedPlans.length > 0 ? storedPlans : currentPlansFallback,
-               cloudPlans
-             );
+             const localInitialPlans = storedPlans.length > 0 ? storedPlans : currentPlansFallback;
+             const initialPlans = cloudPlans.length === 0
+               ? mergePlans([], localInitialPlans)
+               : reconcilePlans(localInitialPlans, cloudPlans, hasPendingPlanChanges);
              plansRef.current = initialPlans;
              setPlans(initialPlans);
 
@@ -1740,7 +1744,11 @@ function PlannerApp() {
 
              if (navigator.onLine) {
                unsubPlans = subscribePlans(firebaseUser.uid, p => {
-                  const mergedPlans = mergePlans(storage.getPlans(firebaseUser.uid), p);
+                  const mergedPlans = reconcilePlans(
+                    storage.getPlans(firebaseUser.uid),
+                    p,
+                    storage.hasPendingSyncFor(firebaseUser.uid, 'plans'),
+                  );
 
                   plansRef.current = mergedPlans;
                   setPlans(mergedPlans);

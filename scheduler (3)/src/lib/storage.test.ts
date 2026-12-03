@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
-import { mergePlanChanges, mergePlans } from './sync';
+import { mergePlanChanges, mergePlans, reconcilePlans } from './sync';
 import { Plan } from '../types';
 
 test('none is a valid notification sound setting', () => {
@@ -136,6 +136,72 @@ test('same task id keeps the newest version across desktop and mobile', () => {
   assert.equal(merged[0].color, 'green');
   assert.equal(merged[0].notes, 'weekend');
   assert.equal(merged[0].recurrenceGroupId, 'weekly-root-1');
+});
+
+test('cloud snapshot removes stale local tasks after a synced deletion', () => {
+  const task = (id: string, title: string): Plan => ({
+    id,
+    title,
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+  });
+  const staleDesktopTasks = [task('deleted-task', 'NCKH')];
+  const currentPhoneTasks = [task('replacement-task', 'Hỗ trợ phòng CTSV online')];
+
+  const reconciled = reconcilePlans(staleDesktopTasks, currentPhoneTasks, false);
+
+  assert.deepEqual(reconciled.map((plan) => plan.id), ['replacement-task']);
+  assert.equal(reconciled[0].title, 'Hỗ trợ phòng CTSV online');
+});
+
+test('phone replaces stale local tasks with the latest desktop cloud snapshot', () => {
+  const task: Plan = {
+    id: 'shared-task',
+    title: 'Old phone title',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+  };
+  const stalePhoneTasks = [task, {
+    ...task,
+    id: 'deleted-on-desktop',
+    title: 'Old task',
+  }];
+  const latestDesktopTasks = [{
+    ...task,
+    title: 'Updated on desktop',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+  }];
+
+  const reconciled = reconcilePlans(stalePhoneTasks, latestDesktopTasks, false);
+
+  assert.deepEqual(reconciled.map((plan) => plan.id), ['shared-task']);
+  assert.equal(reconciled[0].title, 'Updated on desktop');
+});
+
+test('pending local tasks are preserved while offline changes are syncing', () => {
+  const localTask: Plan = {
+    id: 'offline-task',
+    title: 'Added offline',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+  };
+  const remoteTask: Plan = {
+    ...localTask,
+    id: 'remote-task',
+    title: 'Already synced',
+  };
+
+  const reconciled = reconcilePlans([localTask], [remoteTask], true);
+
+  assert.deepEqual(reconciled.map((plan) => plan.id), ['offline-task', 'remote-task']);
 });
 
 test('newer local completion and skipped state win over stale cloud snapshots', () => {

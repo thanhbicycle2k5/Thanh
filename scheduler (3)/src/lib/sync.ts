@@ -158,6 +158,14 @@ export const mergePlans = (localPlans: Plan[], remotePlans: Plan[]): Plan[] => {
   });
 };
 
+export const reconcilePlans = (
+  localPlans: Plan[],
+  remotePlans: Plan[],
+  hasPendingLocalChanges: boolean,
+): Plan[] => hasPendingLocalChanges
+  ? mergePlans(localPlans, remotePlans)
+  : mergePlans([], remotePlans);
+
 const PLAN_CONTENT_FIELDS = [
   'title',
   'date',
