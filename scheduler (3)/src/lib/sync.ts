@@ -209,6 +209,77 @@ export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: 
   };
 };
 
+export interface PlanUndoChanges {
+  plans: Plan[];
+  plansToSave: Array<{ plan: Plan; basePlan: Plan }>;
+  planIdsToDelete: string[];
+}
+
+export const undoLatestPlanChanges = (
+  beforePlans: Plan[],
+  afterPlans: Plan[],
+  currentPlans: Plan[],
+  deviceId: string,
+  updatedAt = new Date().toISOString(),
+): PlanUndoChanges => {
+  const beforeById = new Map(beforePlans.map((plan) => [plan.id, plan]));
+  const afterById = new Map(afterPlans.map((plan) => [plan.id, plan]));
+  const currentById = new Map(currentPlans.map((plan) => [plan.id, plan]));
+  const restoredById = new Map(currentById);
+  const plansToSave: PlanUndoChanges['plansToSave'] = [];
+  const planIdsToDelete: string[] = [];
+
+  new Set([...beforeById.keys(), ...afterById.keys()]).forEach((id) => {
+    const before = beforeById.get(id);
+    const after = afterById.get(id);
+    const current = currentById.get(id);
+
+    if (!before && after) {
+      restoredById.delete(id);
+      planIdsToDelete.push(id);
+      return;
+    }
+
+    if (before && !after) {
+      if (!current) {
+        const restoredPlan: Plan = {
+          ...before,
+          updatedAt,
+          deviceId,
+          syncStatus: 'pending',
+          version: (before.version ?? 0) + 1,
+        };
+        restoredById.set(id, restoredPlan);
+        plansToSave.push({ plan: restoredPlan, basePlan: before });
+      }
+      return;
+    }
+
+    if (!before || !after || !current) return;
+
+    const actionChangedContent = PLAN_CONTENT_FIELDS.some(
+      (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field])
+    );
+    if (!actionChangedContent) return;
+
+    const restoredPlan: Plan = {
+      ...mergePlanChanges(after, before, current),
+      updatedAt,
+      deviceId,
+      syncStatus: 'pending',
+      version: Math.max(before.version ?? 0, after.version ?? 0, current.version ?? 0) + 1,
+    };
+    restoredById.set(id, restoredPlan);
+    plansToSave.push({ plan: restoredPlan, basePlan: after });
+  });
+
+  return {
+    plans: mergePlans([], Array.from(restoredById.values())),
+    plansToSave,
+    planIdsToDelete,
+  };
+};
+
 export const flushSyncQueue = async (
   uid: string,
   savePlan: (plan: Plan, basePlan?: Plan) => Promise<void | Plan>,

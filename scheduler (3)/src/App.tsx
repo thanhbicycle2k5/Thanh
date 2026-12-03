@@ -18,7 +18,7 @@ import {
 import { enUS, vi } from 'date-fns/locale';
 import { Plan, NotificationSound, WeekTransitionEffect, MusicPlaybackMode, MusicTrack, AIProvider, LocalAIModel } from './types';
 import { storage, normalizeSettings, defaultSettings, mergeSettingsForSync, getSettingsTimestamp } from './lib/storage';
-import { mergePlans, reconcilePlans, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations } from './lib/sync';
+import { mergePlans, reconcilePlans, undoLatestPlanChanges, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations } from './lib/sync';
 import { auth, db, signInWithGoogle, signOutUser, clearAuthState, onAuthChanged, cloudStorage, subscribePlans, subscribeSettings, subscribeWeekMetas, getWeeklyLeaderboardEntries, getLeaderboardEntry, saveLeaderboardEntry, subscribeSharedScheduleLinks, updateSharedScheduleOwnerLabel, settleRedirectAuth, createSharedSchedule, deleteSharedSchedule, deleteExpiredSharedSchedules, SharedScheduleLink } from './lib/firebase';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import { PRESET_TRACKS } from './lib/musicTracks';
@@ -394,6 +394,7 @@ function PlannerApp() {
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const plansRef = React.useRef<Plan[]>(plans);
   const undoSnapshotRef = React.useRef<Plan[] | null>(null);
+  const undoAfterSnapshotRef = React.useRef<Plan[] | null>(null);
   const undoCaptureScheduledRef = React.useRef(false);
   const undoHideTimerRef = React.useRef<number | null>(null);
   const isUndoingRef = React.useRef(false);
@@ -413,6 +414,7 @@ function PlannerApp() {
       window.clearTimeout(undoHideTimerRef.current);
     }
     undoSnapshotRef.current = plansRef.current;
+    undoAfterSnapshotRef.current = plansRef.current;
     undoCaptureScheduledRef.current = true;
     setCanUndo(true);
     window.setTimeout(() => {
@@ -420,6 +422,7 @@ function PlannerApp() {
     }, 0);
     undoHideTimerRef.current = window.setTimeout(() => {
       undoSnapshotRef.current = null;
+      undoAfterSnapshotRef.current = null;
       setCanUndo(false);
       undoHideTimerRef.current = null;
     }, 5000);
@@ -2563,15 +2566,18 @@ function PlannerApp() {
   }, [selectedWeekStart]);
 
   const handleUndo = React.useCallback(() => {
-    const previousPlans = undoSnapshotRef.current;
-    if (!previousPlans) return;
+    const beforePlans = undoSnapshotRef.current;
+    const afterPlans = undoAfterSnapshotRef.current;
+    if (!beforePlans || !afterPlans) return;
     const currentPlans = plansRef.current;
     undoSnapshotRef.current = null;
+    undoAfterSnapshotRef.current = null;
+    const undoChanges = undoLatestPlanChanges(beforePlans, afterPlans, currentPlans, getDeviceId());
 
     setIsUndoSaving(true);
     isUndoingRef.current = true;
-    plansRef.current = previousPlans;
-    React.startTransition(() => setPlans(previousPlans));
+    plansRef.current = undoChanges.plans;
+    React.startTransition(() => setPlans(undoChanges.plans));
     setCanUndo(false);
     if (undoHideTimerRef.current !== null) {
       window.clearTimeout(undoHideTimerRef.current);
@@ -2581,27 +2587,19 @@ function PlannerApp() {
     toast.success(t('undoDone'));
 
     const persistUndo = () => {
-      storage.savePlans(previousPlans, activeUid, false);
+      storage.savePlans(undoChanges.plans, activeUid, false);
       if (!activeUid) {
         setIsUndoSaving(false);
         return;
       }
 
-      const previousPlansById = new Map<string, Plan>(previousPlans.map((plan) => [plan.id, plan]));
       const currentPlansById = new Map<string, Plan>(currentPlans.map((plan) => [plan.id, plan]));
-      const plansToSave = previousPlans.filter((plan) => {
-        const currentPlan = currentPlansById.get(plan.id);
-        return !currentPlan
-          || currentPlan.updatedAt !== plan.updatedAt
-          || currentPlan.version !== plan.version;
-      });
-      const planIdsToDelete = currentPlans
-        .filter((plan) => !previousPlansById.has(plan.id))
-        .map((plan) => plan.id);
 
       if (!isOnline) {
-        plansToSave.forEach((plan) => enqueueSyncOperation(activeUid, 'update', plan, undefined, currentPlansById.get(plan.id)));
-        planIdsToDelete.forEach((id) => {
+        undoChanges.plansToSave.forEach(({ plan, basePlan }) => {
+          enqueueSyncOperation(activeUid, 'update', plan, undefined, basePlan);
+        });
+        undoChanges.planIdsToDelete.forEach((id) => {
           const plan = currentPlansById.get(id);
           enqueueSyncOperation(activeUid, 'delete', plan, id);
         });
@@ -2613,8 +2611,8 @@ function PlannerApp() {
       const syncUndoChanges = async () => {
         let hasSyncError = false;
         const operations = [
-          ...plansToSave.map((plan) => ({ type: 'save' as const, plan })),
-          ...planIdsToDelete.map((id) => ({ type: 'delete' as const, id })),
+          ...undoChanges.plansToSave.map(({ plan, basePlan }) => ({ type: 'save' as const, plan, basePlan })),
+          ...undoChanges.planIdsToDelete.map((id) => ({ type: 'delete' as const, id })),
         ];
 
         for (let index = 0; index < operations.length; index += 20) {
@@ -2622,7 +2620,7 @@ function PlannerApp() {
           await Promise.all(batch.map(async (operation) => {
             try {
               if (operation.type === 'save') {
-                await cloudStorage.savePlan(activeUid, operation.plan, currentPlansById.get(operation.plan.id));
+                await cloudStorage.savePlan(activeUid, operation.plan, operation.basePlan);
               } else {
                 await cloudStorage.deletePlan(activeUid, operation.id);
               }
@@ -2630,7 +2628,7 @@ function PlannerApp() {
             } catch (error) {
               hasSyncError = true;
               if (operation.type === 'save') {
-                enqueueSyncOperation(activeUid, 'update', operation.plan, undefined, currentPlansById.get(operation.plan.id));
+                enqueueSyncOperation(activeUid, 'update', operation.plan, undefined, operation.basePlan);
               } else {
                 enqueueSyncOperation(activeUid, 'delete', currentPlansById.get(operation.id), operation.id);
               }
@@ -2646,11 +2644,7 @@ function PlannerApp() {
       void syncUndoChanges();
     };
 
-    if ('requestIdleCallback' in window) {
-      window.requestIdleCallback(persistUndo, { timeout: 1000 });
-    } else {
-      globalThis.setTimeout(persistUndo, 0);
-    }
+    persistUndo();
   }, [activeUid, isOnline, t]);
 
   const handleUpdatePlan = React.useCallback(async (
@@ -2737,6 +2731,7 @@ function PlannerApp() {
 
     const mergedPlans = mergePlans(plansRef.current, [normalized]);
     plansRef.current = mergedPlans;
+    if (!options?.skipUndo) undoAfterSnapshotRef.current = mergedPlans;
     setPlans(mergedPlans);
     storage.savePlans(mergedPlans, activeUid, false);
 
@@ -2794,6 +2789,7 @@ function PlannerApp() {
 
     const mergedPlans = mergePlans(plansRef.current, [normalized]);
     plansRef.current = mergedPlans;
+    undoAfterSnapshotRef.current = mergedPlans;
     setPlans(mergedPlans);
     storage.savePlans(mergedPlans, activeUid, false);
 
@@ -2824,6 +2820,7 @@ function PlannerApp() {
     const current = plansRef.current.find((x) => x.id === id);
     const nextPlans = plansRef.current.filter((x) => x.id !== id);
     plansRef.current = nextPlans;
+    undoAfterSnapshotRef.current = nextPlans;
     setPlans(nextPlans);
     storage.savePlans(nextPlans, activeUid, false);
 

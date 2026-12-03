@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
-import { mergePlanChanges, mergePlans, reconcilePlans } from './sync';
+import { mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges } from './sync';
 import { Plan } from '../types';
 
 test('none is a valid notification sound setting', () => {
@@ -268,4 +268,79 @@ test('plan edits preserve fields updated by another device since the local snaps
   assert.equal(merged.color, 'green');
   assert.equal(merged.notes, 'updated on phone');
   assert.equal(merged.version, 3);
+});
+
+test('undo reverts only fields changed by the action and preserves unrelated newer changes', () => {
+  const before: Plan = {
+    id: 'edited-task',
+    title: 'Before',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    notes: 'original notes',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+    version: 1,
+  };
+  const after: Plan = {
+    ...before,
+    title: 'After',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    version: 2,
+  };
+  const latest = {
+    ...after,
+    notes: 'newer change from another device',
+    updatedAt: '2026-10-20T12:00:00.000Z',
+    version: 3,
+  };
+  const unrelatedTask: Plan = {
+    ...before,
+    id: 'unrelated-task',
+    title: 'Unrelated newer task',
+    updatedAt: '2026-10-20T12:00:00.000Z',
+    version: 2,
+  };
+
+  const undo = undoLatestPlanChanges(
+    [before],
+    [after],
+    [latest, unrelatedTask],
+    'test-device',
+    '2026-10-20T13:00:00.000Z',
+  );
+  const restored = undo.plans.find((plan) => plan.id === before.id);
+
+  assert.equal(restored?.title, 'Before');
+  assert.equal(restored?.notes, 'newer change from another device');
+  assert.equal(undo.plans.find((plan) => plan.id === unrelatedTask.id)?.title, unrelatedTask.title);
+  assert.equal(undo.plansToSave.length, 1);
+  assert.equal(undo.plansToSave[0].basePlan.id, after.id);
+});
+
+test('undoing a deletion restores that task without removing other current tasks', () => {
+  const deletedTask: Plan = {
+    id: 'deleted-task',
+    title: 'Restore this task',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+  };
+  const otherTask: Plan = {
+    ...deletedTask,
+    id: 'other-task',
+    title: 'Keep this task',
+  };
+
+  const undo = undoLatestPlanChanges(
+    [deletedTask],
+    [],
+    [otherTask],
+    'test-device',
+    '2026-10-20T13:00:00.000Z',
+  );
+
+  assert.deepEqual(new Set(undo.plans.map((plan) => plan.id)), new Set(['deleted-task', 'other-task']));
+  assert.equal(undo.plansToSave.length, 1);
 });
