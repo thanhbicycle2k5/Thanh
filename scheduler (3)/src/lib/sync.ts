@@ -85,8 +85,12 @@ export const getSyncQueue = (): SyncQueueItem[] => {
   }
 };
 
+export const getPendingPlanSyncOperations = (uid: string): SyncQueueItem[] => (
+  getSyncQueue().filter((entry) => entry.uid === uid)
+);
+
 export const hasQueuedOperations = (uid: string): boolean => {
-  return getSyncQueue().some((entry) => entry.uid === uid);
+  return getPendingPlanSyncOperations(uid).length > 0;
 };
 
 const saveSyncQueue = (queue: SyncQueueItem[]) => {
@@ -161,10 +165,29 @@ export const mergePlans = (localPlans: Plan[], remotePlans: Plan[]): Plan[] => {
 export const reconcilePlans = (
   localPlans: Plan[],
   remotePlans: Plan[],
-  hasPendingLocalChanges: boolean,
-): Plan[] => hasPendingLocalChanges
-  ? mergePlans(localPlans, remotePlans)
-  : mergePlans([], remotePlans);
+  pendingOperations: readonly SyncQueueItem[] = [],
+): Plan[] => {
+  const reconciled = new Map(mergePlans([], remotePlans).map((plan) => [plan.id, plan]));
+  const localById = new Map(localPlans.map((plan) => [plan.id, plan]));
+
+  pendingOperations.forEach((operation) => {
+    if (operation.type === 'delete') {
+      reconciled.delete(operation.planId);
+      return;
+    }
+
+    const localPlan = localById.get(operation.planId) ?? operation.plan;
+    if (!localPlan) return;
+
+    const remotePlan = reconciled.get(operation.planId);
+    const pendingPlan = remotePlan && operation.basePlan
+      ? mergePlanChanges(operation.basePlan, localPlan, remotePlan)
+      : localPlan;
+    reconciled.set(operation.planId, pendingPlan);
+  });
+
+  return mergePlans([], Array.from(reconciled.values()));
+};
 
 const PLAN_CONTENT_FIELDS = [
   'title',

@@ -151,7 +151,7 @@ test('cloud snapshot removes stale local tasks after a synced deletion', () => {
   const staleDesktopTasks = [task('deleted-task', 'NCKH')];
   const currentPhoneTasks = [task('replacement-task', 'Hỗ trợ phòng CTSV online')];
 
-  const reconciled = reconcilePlans(staleDesktopTasks, currentPhoneTasks, false);
+  const reconciled = reconcilePlans(staleDesktopTasks, currentPhoneTasks);
 
   assert.deepEqual(reconciled.map((plan) => plan.id), ['replacement-task']);
   assert.equal(reconciled[0].title, 'Hỗ trợ phòng CTSV online');
@@ -178,7 +178,7 @@ test('phone replaces stale local tasks with the latest desktop cloud snapshot', 
     updatedAt: '2026-10-20T11:00:00.000Z',
   }];
 
-  const reconciled = reconcilePlans(stalePhoneTasks, latestDesktopTasks, false);
+  const reconciled = reconcilePlans(stalePhoneTasks, latestDesktopTasks);
 
   assert.deepEqual(reconciled.map((plan) => plan.id), ['shared-task']);
   assert.equal(reconciled[0].title, 'Updated on desktop');
@@ -199,9 +199,120 @@ test('pending local tasks are preserved while offline changes are syncing', () =
     title: 'Already synced',
   };
 
-  const reconciled = reconcilePlans([localTask], [remoteTask], true);
+  const reconciled = reconcilePlans([localTask], [remoteTask], [{
+    id: 'offline-create',
+    uid: 'user',
+    planId: localTask.id,
+    type: 'create',
+    plan: localTask,
+    timestamp: '2026-10-20T10:00:00.000Z',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+    deviceId: 'offline-device',
+  }]);
 
-  assert.deepEqual(reconciled.map((plan) => plan.id), ['offline-task', 'remote-task']);
+  assert.deepEqual(reconciled.map((plan) => plan.id).sort(), ['offline-task', 'remote-task']);
+});
+
+test('stale device status does not override cloud unless its update is queued', () => {
+  const completedInCloud: Plan = {
+    id: 'shared-task',
+    title: 'Shared task',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'green',
+    updatedAt: '2026-10-20T12:00:00.000Z',
+    version: 3,
+  };
+  const staleLocal: Plan = { ...completedInCloud, color: 'gray', version: 1, updatedAt: '2026-10-20T10:00:00.000Z' };
+
+  const reconciled = reconcilePlans([staleLocal], [completedInCloud]);
+
+  assert.equal(reconciled[0].color, 'green');
+});
+
+test('a queued status change is retained and merged against the cloud task', () => {
+  const basePlan: Plan = {
+    id: 'queued-status-task',
+    title: 'Task',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'gray',
+    notes: 'Original',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+    version: 1,
+  };
+  const pendingPlan = {
+    ...basePlan,
+    color: 'green' as const,
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    version: 2,
+  };
+  const remotePlan = { ...basePlan, notes: 'Edited on another device' };
+
+  const reconciled = reconcilePlans([pendingPlan], [remotePlan], [{
+    id: 'queued-status',
+    uid: 'user',
+    planId: pendingPlan.id,
+    type: 'update',
+    plan: pendingPlan,
+    basePlan,
+    timestamp: '2026-10-20T11:00:00.000Z',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    deviceId: 'offline-device',
+  }]);
+
+  assert.equal(reconciled[0].color, 'green');
+  assert.equal(reconciled[0].notes, 'Edited on another device');
+});
+
+test('a queued change does not resurrect another stale local task', () => {
+  const pending: Plan = {
+    id: 'pending-task',
+    title: 'Pending update',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'green',
+  };
+  const staleTask: Plan = { ...pending, id: 'deleted-remotely', title: 'Stale task', color: 'gray' };
+
+  const reconciled = reconcilePlans([pending, staleTask], [], [{
+    id: 'pending-update',
+    uid: 'user',
+    planId: pending.id,
+    type: 'update',
+    plan: pending,
+    timestamp: '2026-10-20T11:00:00.000Z',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    deviceId: 'offline-device',
+  }]);
+
+  assert.deepEqual(reconciled.map((plan) => plan.id), ['pending-task']);
+});
+
+test('a queued deletion hides the remote task until deletion sync completes', () => {
+  const task: Plan = {
+    id: 'queued-delete-task',
+    title: 'Deleted offline',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+  };
+
+  const reconciled = reconcilePlans([], [task], [{
+    id: 'queued-delete',
+    uid: 'user',
+    planId: task.id,
+    type: 'delete',
+    timestamp: '2026-10-20T11:00:00.000Z',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    deviceId: 'offline-device',
+  }]);
+
+  assert.deepEqual(reconciled, []);
 });
 
 test('newer local completion and skipped state win over stale cloud snapshots', () => {
