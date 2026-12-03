@@ -27,8 +27,12 @@ import {
   where,
   orderBy,
   limit,
+  runTransaction,
+  deleteField,
 } from "firebase/firestore";
 import { Plan, AppSettings } from "../types";
+import { mergePlanChanges, mergePlans } from "./sync";
+import { mergeSettingsChanges, normalizeSettings } from "./storage";
 import { LeaderboardEntry, LeaderboardPeriod } from "./leaderboard";
 const firebaseConfig = {
   apiKey: "AIzaSyAI2wBxUR9V5OHr1fVNHJbNv0ReUqxjOww",
@@ -176,21 +180,26 @@ export const cloudStorage = {
     }
   },
 
-  savePlan: async (uid: string, plan: Plan): Promise<void> => {
+  savePlan: async (uid: string, plan: Plan, basePlan?: Plan): Promise<Plan> => {
     const path = `users/${uid}/plans/${plan.id}`;
     const planRef = doc(db, "users", uid, "plans", plan.id);
-    // Remove any undefined fields before writing to Firestore (Firestore rejects undefined)
-    const cleanPlan: Record<string, any> = { ...plan };
-    // normalize notes
-    if (!cleanPlan.notes) cleanPlan.notes = undefined;
-    Object.keys(cleanPlan).forEach((k) => {
-      if (cleanPlan[k] === undefined) delete cleanPlan[k];
-    });
-    
     try {
-      await setDoc(planRef, cleanPlan);
+      return await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(planRef);
+        const latestPlan = snapshot.exists() ? snapshot.data() as Plan : undefined;
+        const mergedPlan = latestPlan
+          ? basePlan
+            ? mergePlanChanges(basePlan, plan, latestPlan)
+            : mergePlans([plan], [latestPlan])[0]
+          : plan;
+        const cleanPlan = Object.fromEntries(
+          Object.entries(mergedPlan).filter(([, value]) => value !== undefined)
+        );
+        transaction.set(planRef, cleanPlan);
+        return mergedPlan;
+      });
     } catch (e: any) {
-      handleFirestoreError(e, OperationType.WRITE, path);
+      return handleFirestoreError(e, OperationType.WRITE, path);
     }
   },
 
@@ -282,13 +291,45 @@ export const cloudStorage = {
     }
   },
 
-  saveSettings: async (uid: string, settings: Partial<AppSettings>): Promise<void> => {
+  saveSettings: async (
+    uid: string,
+    settings: Partial<AppSettings>,
+    baseSettings?: Partial<AppSettings>,
+  ): Promise<Partial<AppSettings>> => {
     const path = `users/${uid}/meta/settings`;
     try {
       const ref = doc(db, "users", uid, "meta", "settings");
-      await setDoc(ref, settings, { merge: true });
+      return await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        const latestSettings = snapshot.exists() ? snapshot.data() as Partial<AppSettings> : {};
+
+        if (!baseSettings) {
+          const cleanSettings = Object.fromEntries(
+            Object.entries(settings).filter(([, value]) => value !== undefined)
+          );
+          transaction.set(ref, cleanSettings, { merge: true });
+          return normalizeSettings({ ...latestSettings, ...cleanSettings });
+        }
+
+        const base = normalizeSettings(baseSettings);
+        const updated = normalizeSettings(settings);
+        const patch: Record<string, unknown> = {};
+        new Set([...Object.keys(base), ...Object.keys(updated)]).forEach((rawKey) => {
+          if (rawKey === 'updatedAt') return;
+          const key = rawKey as keyof AppSettings;
+          if (JSON.stringify(base[key]) === JSON.stringify(updated[key])) return;
+          patch[key] = updated[key] === undefined ? deleteField() : updated[key];
+        });
+        if (settings.updatedAt !== undefined) patch.updatedAt = settings.updatedAt;
+
+        transaction.set(ref, patch, { merge: true });
+        return {
+          ...latestSettings,
+          ...mergeSettingsChanges(baseSettings, settings, latestSettings),
+        };
+      });
     } catch (e) {
-      handleFirestoreError(e, OperationType.WRITE, path);
+      return handleFirestoreError(e, OperationType.WRITE, path);
     }
   },
 

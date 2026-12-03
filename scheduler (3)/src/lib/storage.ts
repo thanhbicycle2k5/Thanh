@@ -154,8 +154,32 @@ export const mergeSettingsForSync = (localSettings?: Partial<AppSettings> | null
     return normalizeSettings({ ...defaultSettings, ...local, ...remote, updatedAt: local.updatedAt ?? remote.updatedAt ?? new Date().toISOString() });
   }
 
-  const winner = localTs >= remoteTs ? local : remote;
+  const winner = localTs > remoteTs ? local : remote;
   return normalizeSettings({ ...defaultSettings, ...local, ...remote, ...winner, updatedAt: winner.updatedAt ?? new Date().toISOString() });
+};
+
+export const mergeSettingsChanges = (
+  baseSettings: Partial<AppSettings>,
+  updatedSettings: Partial<AppSettings>,
+  latestSettings: Partial<AppSettings>,
+): AppSettings => {
+  const base = normalizeSettings(baseSettings);
+  const updated = normalizeSettings(updatedSettings);
+  const changes: Partial<AppSettings> = {};
+
+  new Set([...Object.keys(base), ...Object.keys(updated)]).forEach((rawKey) => {
+    if (rawKey === 'updatedAt') return;
+    const key = rawKey as keyof AppSettings;
+    if (JSON.stringify(base[key]) !== JSON.stringify(updated[key])) {
+      Object.assign(changes, { [key]: updated[key] });
+    }
+  });
+
+  return normalizeSettings({
+    ...normalizeSettings(latestSettings),
+    ...changes,
+    updatedAt: updated.updatedAt ?? normalizeSettings(latestSettings).updatedAt,
+  });
 };
 
 const FIRED_NOTIFICATION_IDS_KEY = 'chronos_fired_notification_ids';

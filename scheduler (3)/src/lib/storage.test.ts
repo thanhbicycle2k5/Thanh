@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { defaultSettings, mergeSettingsForSync, normalizeSettings } from './storage';
-import { mergePlans } from './sync';
+import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
+import { mergePlanChanges, mergePlans } from './sync';
 import { Plan } from '../types';
 
 test('none is a valid notification sound setting', () => {
@@ -48,6 +48,38 @@ test('local settings win when they are newer than cloud settings', () => {
 
   assert.equal(merged.language, 'vi');
   assert.equal(merged.updatedAt, local.updatedAt);
+});
+
+test('cloud settings win timestamp ties so merged values reach every device', () => {
+  const timestamp = '2024-01-03T00:00:00.000Z';
+  const local = { ...defaultSettings, theme: 'light' as const, updatedAt: timestamp };
+  const remote = { ...defaultSettings, theme: 'dark' as const, updatedAt: timestamp };
+
+  assert.equal(mergeSettingsForSync(local, remote).theme, 'dark');
+});
+
+test('settings edits preserve newer values for fields unchanged on this device', () => {
+  const base = {
+    ...defaultSettings,
+    theme: 'light' as const,
+    language: 'en' as const,
+    updatedAt: '2026-10-01T10:00:00.000Z',
+  };
+  const edited = {
+    ...base,
+    theme: 'dark' as const,
+    updatedAt: '2026-10-01T11:00:00.000Z',
+  };
+  const latestCloud = {
+    ...base,
+    language: 'vi' as const,
+    updatedAt: '2026-10-01T10:30:00.000Z',
+  };
+
+  const merged = mergeSettingsChanges(base, edited, latestCloud);
+
+  assert.equal(merged.theme, 'dark');
+  assert.equal(merged.language, 'vi');
 });
 
 test('default local settings do not override real user settings without timestamps', () => {
@@ -136,4 +168,38 @@ test('newer local completion and skipped state win over stale cloud snapshots', 
     isSkipped: undefined,
   }], [staleCloudPlan]);
   assert.equal(completedPlan.color, 'green');
+});
+
+test('plan edits preserve fields updated by another device since the local snapshot', () => {
+  const base: Plan = {
+    id: 'cross-device-task',
+    title: 'Old title',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    notes: 'old notes',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+    version: 1,
+  };
+  const desktopEdit: Plan = {
+    ...base,
+    title: 'Updated title',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    version: 2,
+  };
+  const latestMobilePlan: Plan = {
+    ...base,
+    color: 'green',
+    notes: 'updated on phone',
+    updatedAt: '2026-10-20T10:30:00.000Z',
+    version: 2,
+  };
+
+  const merged = mergePlanChanges(base, desktopEdit, latestMobilePlan);
+
+  assert.equal(merged.title, 'Updated title');
+  assert.equal(merged.color, 'green');
+  assert.equal(merged.notes, 'updated on phone');
+  assert.equal(merged.version, 3);
 });

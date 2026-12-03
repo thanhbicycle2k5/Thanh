@@ -8,6 +8,7 @@ export interface SyncQueueItem {
   planId: string;
   type: SyncOperationType;
   plan?: Plan;
+  basePlan?: Plan;
   timestamp: string;
   updatedAt: string;
   deviceId: string;
@@ -92,16 +93,24 @@ const saveSyncQueue = (queue: SyncQueueItem[]) => {
   window.localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(queue));
 };
 
-export const enqueueSyncOperation = (uid: string | null, type: SyncOperationType, plan?: Plan, planIdOverride?: string): void => {
+export const enqueueSyncOperation = (
+  uid: string | null,
+  type: SyncOperationType,
+  plan?: Plan,
+  planIdOverride?: string,
+  basePlan?: Plan,
+): void => {
   const queue = getSyncQueue();
   const planId = planIdOverride || plan?.id || `queued-${Date.now()}`;
   const timestamp = new Date().toISOString();
+  const previous = queue.find((entry) => entry.uid === uid && entry.planId === planId && entry.type === type);
   const item: SyncQueueItem = {
     id: `${planId}-${timestamp}-${Math.random().toString(16).slice(2)}`,
     uid,
     planId,
     type,
     plan: plan ? markPlanForSync(plan) : undefined,
+    basePlan: previous?.basePlan ?? basePlan,
     timestamp,
     updatedAt: timestamp,
     deviceId: getDeviceId(),
@@ -149,9 +158,52 @@ export const mergePlans = (localPlans: Plan[], remotePlans: Plan[]): Plan[] => {
   });
 };
 
+const PLAN_CONTENT_FIELDS = [
+  'title',
+  'date',
+  'startHour',
+  'startMinute',
+  'duration',
+  'color',
+  'notes',
+  'isSkipped',
+  'tags',
+  'reminderMinutes',
+  'applyMode',
+  'applyDays',
+  'applyWeekInterval',
+  'applyWeekDays',
+  'applyUntil',
+  'recurrenceGroupId',
+] as const satisfies readonly (keyof Plan)[];
+
+export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: Plan): Plan => {
+  const merged = { ...latestPlan };
+
+  PLAN_CONTENT_FIELDS.forEach((field) => {
+    if (JSON.stringify(basePlan[field]) === JSON.stringify(updatedPlan[field])) return;
+
+    const value = updatedPlan[field];
+    if (value === undefined) {
+      Object.assign(merged, { [field]: undefined });
+    } else {
+      Object.assign(merged, { [field]: value });
+    }
+  });
+
+  return {
+    ...merged,
+    createdAt: latestPlan.createdAt ?? basePlan.createdAt ?? updatedPlan.createdAt,
+    updatedAt: updatedPlan.updatedAt,
+    deviceId: updatedPlan.deviceId ?? latestPlan.deviceId,
+    syncStatus: updatedPlan.syncStatus ?? latestPlan.syncStatus,
+    version: Math.max(latestPlan.version ?? 0, updatedPlan.version ?? 0) + 1,
+  };
+};
+
 export const flushSyncQueue = async (
   uid: string,
-  savePlan: (plan: Plan) => Promise<void>,
+  savePlan: (plan: Plan, basePlan?: Plan) => Promise<void | Plan>,
   deletePlan: (id: string) => Promise<void>,
 ): Promise<void> => {
   const allQueueItems = getSyncQueue();
@@ -167,7 +219,7 @@ export const flushSyncQueue = async (
         continue;
       }
       if (entry.plan) {
-        await savePlan(markPlanForSync(entry.plan));
+        await savePlan(markPlanForSync(entry.plan), entry.basePlan);
       }
     } catch {
       remaining.push(entry);

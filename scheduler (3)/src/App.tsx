@@ -17,7 +17,7 @@ import {
 } from 'date-fns';
 import { enUS, vi } from 'date-fns/locale';
 import { Plan, NotificationSound, WeekTransitionEffect, MusicPlaybackMode, MusicTrack, AIProvider, LocalAIModel } from './types';
-import { storage, normalizeSettings, defaultSettings, mergeSettingsForSync } from './lib/storage';
+import { storage, normalizeSettings, defaultSettings, mergeSettingsForSync, getSettingsTimestamp } from './lib/storage';
 import { mergePlans, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations } from './lib/sync';
 import { auth, db, signInWithGoogle, signOutUser, clearAuthState, onAuthChanged, cloudStorage, subscribePlans, subscribeSettings, subscribeWeekMetas, getWeeklyLeaderboardEntries, getLeaderboardEntry, saveLeaderboardEntry, subscribeSharedScheduleLinks, updateSharedScheduleOwnerLabel, settleRedirectAuth, createSharedSchedule, deleteSharedSchedule, deleteExpiredSharedSchedules, SharedScheduleLink } from './lib/firebase';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
@@ -502,6 +502,7 @@ function PlannerApp() {
   const [leaderboardLoadedUserPeriods, setLeaderboardLoadedUserPeriods] = React.useState<string | null>(null);
   const weekMetaSaveTimersRef = React.useRef<Record<string, number>>({});
   const settingsSaveTimerRef = React.useRef<number | null>(null);
+  const settingsEditRevisionRef = React.useRef(0);
 
   React.useEffect(() => {
     return () => {
@@ -804,12 +805,27 @@ function PlannerApp() {
     weekMetaSaveTimersRef.current[key] = window.setTimeout(save, 700);
   }, [activeUid]);
 
-  const queueSettingsCloudSave = React.useCallback((uid: string, settings: AppSettings) => {
+  const queueSettingsCloudSave = React.useCallback((
+    uid: string,
+    settings: AppSettings,
+    baseSettings: AppSettings,
+    revision: number,
+  ) => {
     if (settingsSaveTimerRef.current !== null) window.clearTimeout(settingsSaveTimerRef.current);
     settingsSaveTimerRef.current = window.setTimeout(() => {
       settingsSaveTimerRef.current = null;
-      void cloudStorage.saveSettings(uid, settings)
-        .then(() => storage.setPendingSync(uid, 'settings', false))
+      void cloudStorage.saveSettings(uid, settings, baseSettings)
+        .then((savedSettings) => {
+          if (settingsEditRevisionRef.current !== revision) {
+            storage.setPendingSync(uid, 'settings', true);
+            return;
+          }
+          const persistedSettings = normalizeSettings(savedSettings);
+          settingsRef.current = persistedSettings;
+          setSettings(persistedSettings);
+          storage.saveSettings(persistedSettings, uid, false);
+          storage.setPendingSync(uid, 'settings', false);
+        })
         .catch((error) => {
           storage.setPendingSync(uid, 'settings', true);
           console.warn('Cloud settings save failed:', error);
@@ -834,7 +850,8 @@ function PlannerApp() {
     }
 
     if (activeUid) {
-      queueSettingsCloudSave(activeUid, updated);
+      settingsEditRevisionRef.current += 1;
+      queueSettingsCloudSave(activeUid, updated, currentSettings, settingsEditRevisionRef.current);
     }
   }, [activeUid, clearAllScheduledNotifications, queueSettingsCloudSave]);
 
@@ -1395,7 +1412,7 @@ function PlannerApp() {
     try {
       await flushSyncQueue(
         uid,
-        (plan) => cloudStorage.savePlan(uid, plan),
+        (plan, basePlan) => cloudStorage.savePlan(uid, plan, basePlan),
         (planId) => cloudStorage.deletePlan(uid, planId),
       );
 
@@ -1403,6 +1420,7 @@ function PlannerApp() {
       // A failed delete would otherwise be reintroduced from the cloud.
       if (hasQueuedOperations(uid)) {
         setSyncing(false);
+        syncInFlightRef.current = false;
         return;
       }
 
@@ -1419,21 +1437,33 @@ function PlannerApp() {
       const mergedMetas = { ...cloudMetas, ...localMetas };
       const mergedSettings = mergeSettingsForSync(localSettings, cloudSettings);
 
-      await cloudStorage.savePlans(uid, mergedPlans);
+      const cloudPlansById = new Map(cloudPlans.map((plan) => [plan.id, plan]));
+      const plansToUpload = mergedPlans.filter((plan) => {
+        const cloudPlan = cloudPlansById.get(plan.id);
+        if (!cloudPlan) return true;
+        const planTimestamp = new Date(plan.updatedAt || plan.createdAt || 0).getTime();
+        const cloudTimestamp = new Date(cloudPlan.updatedAt || cloudPlan.createdAt || 0).getTime();
+        return planTimestamp > cloudTimestamp
+          || (planTimestamp === cloudTimestamp && (plan.version ?? 0) > (cloudPlan.version ?? 0));
+      });
+      const savedPlans = await Promise.all(
+        plansToUpload.map((plan) => cloudStorage.savePlan(uid, plan, cloudPlansById.get(plan.id)))
+      );
+      const syncedPlans = mergePlans(mergedPlans, savedPlans);
       await setDoc(doc(db, "users", uid, "meta", "weekMetas"), mergedMetas);
-      await cloudStorage.saveSettings(uid, mergedSettings);
+      const syncedSettings = await cloudStorage.saveSettings(uid, mergedSettings, cloudSettings);
 
-      storage.savePlans(mergedPlans, uid, false);
+      storage.savePlans(syncedPlans, uid, false);
       Object.entries(mergedMetas).forEach(([weekStart, meta]) => storage.saveWeekMeta(weekStart, meta, uid, false));
-      storage.saveSettings(mergedSettings, uid, false);
+      storage.saveSettings(syncedSettings, uid, false);
 
       storage.clearPendingSync(uid, 'plans');
       storage.clearPendingSync(uid, 'week_meta');
       storage.clearPendingSync(uid, 'settings');
 
-      setPlans(mergedPlans);
+      setPlans(syncedPlans);
       setWeekMetas(mergedMetas);
-      setSettings(mergedSettings);
+      setSettings(normalizeSettings(syncedSettings));
       syncedAny = true;
 
       if (syncedAny) {
@@ -1726,9 +1756,20 @@ function PlannerApp() {
                });
                unsubSettings = subscribeSettings(firebaseUser.uid, cloudSettingsSnapshot => {
                  const localSettings = storage.getSettings(firebaseUser.uid);
-                 const nextSettings = storage.hasPendingSyncFor(firebaseUser.uid, 'settings')
-                   ? mergeSettingsForSync(localSettings, cloudSettingsSnapshot)
-                   : normalizeSettings(cloudSettingsSnapshot);
+                 const pendingSettings = storage.hasPendingSyncFor(firebaseUser.uid, 'settings');
+                 const nextSettings = mergeSettingsForSync(localSettings, cloudSettingsSnapshot);
+                 const remoteTimestamp = getSettingsTimestamp(cloudSettingsSnapshot);
+                 const localTimestamp = getSettingsTimestamp(localSettings);
+                 if (!pendingSettings && localTimestamp > remoteTimestamp) {
+                   storage.setPendingSync(firebaseUser.uid, 'settings', true);
+                   queueSettingsCloudSave(
+                     firebaseUser.uid,
+                     nextSettings,
+                     normalizeSettings(cloudSettingsSnapshot),
+                     settingsEditRevisionRef.current,
+                   );
+                 }
+                 settingsRef.current = nextSettings;
                  setSettings(nextSettings);
                  storage.saveSettings(nextSettings, firebaseUser.uid, false);
                }, (error) => {
@@ -2555,7 +2596,7 @@ function PlannerApp() {
         .map((plan) => plan.id);
 
       if (!isOnline) {
-        plansToSave.forEach((plan) => enqueueSyncOperation(activeUid, 'update', plan));
+        plansToSave.forEach((plan) => enqueueSyncOperation(activeUid, 'update', plan, undefined, currentPlansById.get(plan.id)));
         planIdsToDelete.forEach((id) => {
           const plan = currentPlansById.get(id);
           enqueueSyncOperation(activeUid, 'delete', plan, id);
@@ -2577,7 +2618,7 @@ function PlannerApp() {
           await Promise.all(batch.map(async (operation) => {
             try {
               if (operation.type === 'save') {
-                await cloudStorage.savePlan(activeUid, operation.plan);
+                await cloudStorage.savePlan(activeUid, operation.plan, currentPlansById.get(operation.plan.id));
               } else {
                 await cloudStorage.deletePlan(activeUid, operation.id);
               }
@@ -2585,7 +2626,7 @@ function PlannerApp() {
             } catch (error) {
               hasSyncError = true;
               if (operation.type === 'save') {
-                enqueueSyncOperation(activeUid, 'update', operation.plan);
+                enqueueSyncOperation(activeUid, 'update', operation.plan, undefined, currentPlansById.get(operation.plan.id));
               } else {
                 enqueueSyncOperation(activeUid, 'delete', currentPlansById.get(operation.id), operation.id);
               }
@@ -2698,20 +2739,20 @@ function PlannerApp() {
     if (activeUid) {
       if (isOnline) {
         try {
-          await cloudStorage.savePlan(activeUid, normalized);
+          const savedPlan = await cloudStorage.savePlan(activeUid, normalized, oldPlan);
           clearQueuedOperation(activeUid, normalized.id);
-          const finalPlans = mergePlans(storage.getPlans(activeUid), [normalized]);
+          const finalPlans = mergePlans(storage.getPlans(activeUid), [savedPlan]);
           plansRef.current = finalPlans;
           setPlans(finalPlans);
           storage.savePlans(finalPlans, activeUid, false);
           storage.setPendingSync(activeUid, 'plans', false);
         } catch (error) {
-          enqueueSyncOperation(activeUid, 'update', normalized);
+          enqueueSyncOperation(activeUid, 'update', normalized, undefined, oldPlan);
           storage.setPendingSync(activeUid, 'plans', true);
           console.warn('Cloud save failed, local change persisted:', error);
         }
       } else {
-        enqueueSyncOperation(activeUid, 'update', normalized);
+        enqueueSyncOperation(activeUid, 'update', normalized, undefined, oldPlan);
         storage.setPendingSync(activeUid, 'plans', true);
       }
     }
@@ -2755,9 +2796,9 @@ function PlannerApp() {
     if (activeUid) {
       if (isOnline) {
         try {
-          await cloudStorage.savePlan(activeUid, normalized);
+          const savedPlan = await cloudStorage.savePlan(activeUid, normalized);
           clearQueuedOperation(activeUid, normalized.id);
-          const finalPlans = mergePlans(storage.getPlans(activeUid), [normalized]);
+          const finalPlans = mergePlans(storage.getPlans(activeUid), [savedPlan]);
           plansRef.current = finalPlans;
           setPlans(finalPlans);
           storage.savePlans(finalPlans, activeUid, false);
