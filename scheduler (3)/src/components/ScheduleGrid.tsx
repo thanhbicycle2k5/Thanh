@@ -371,7 +371,7 @@ interface ScheduleGridProps {
   currentWeekStart: Date;
   plans: Plan[];
   onAddPlan: (plan: Plan) => void;
-  onUpdatePlan: (plan: Plan, options?: { suppressCompletionToast?: boolean }) => void | Promise<void>;
+  onUpdatePlan: (plan: Partial<Plan> & Pick<Plan, 'id'>, options?: { suppressCompletionToast?: boolean }) => void | Promise<void>;
   onDeletePlan: (id: string) => Promise<void>;
   onPlanTurnGreen?: (plan: Plan) => void;
   language: Language;
@@ -1992,7 +1992,7 @@ function ScheduleGridComponent({
               type="button"
               onClick={() => {
                 if (!grayTaskToResolve) return;
-                void onUpdatePlan({ ...grayTaskToResolve, color: 'green', isSkipped: false });
+                void onUpdatePlan({ id: grayTaskToResolve.id, color: 'green', isSkipped: false });
                 setGrayTaskToResolve(null);
               }}
             >
@@ -2003,7 +2003,7 @@ function ScheduleGridComponent({
               variant="outline"
               onClick={() => {
                 if (!grayTaskToResolve) return;
-                void onUpdatePlan({ ...grayTaskToResolve, isSkipped: true }, { suppressCompletionToast: true });
+                void onUpdatePlan({ id: grayTaskToResolve.id, isSkipped: true }, { suppressCompletionToast: true });
                 setGrayTaskToResolve(null);
               }}
             >
@@ -2014,7 +2014,7 @@ function ScheduleGridComponent({
               variant="ghost"
               onClick={() => {
                 if (!grayTaskToResolve) return;
-                void onUpdatePlan({ ...grayTaskToResolve, color: 'gray', isSkipped: false }, { suppressCompletionToast: true });
+                void onUpdatePlan({ id: grayTaskToResolve.id, color: 'gray', isSkipped: false }, { suppressCompletionToast: true });
                 setGrayTaskToResolve(null);
               }}
             >

@@ -270,6 +270,41 @@ test('plan edits preserve fields updated by another device since the local snaps
   assert.equal(merged.version, 3);
 });
 
+test('task status updates sync without overwriting newer task details', () => {
+  const base: Plan = {
+    id: 'status-task',
+    title: 'Task title',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'gray',
+    notes: 'Original notes',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+    version: 1,
+  };
+  const statusUpdate: Plan = {
+    ...base,
+    color: 'green',
+    isSkipped: false,
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    version: 2,
+  };
+  const latestFromOtherDevice: Plan = {
+    ...base,
+    title: 'Renamed on the other device',
+    notes: 'Newer notes',
+    updatedAt: '2026-10-20T10:30:00.000Z',
+    version: 2,
+  };
+
+  const merged = mergePlanChanges(base, statusUpdate, latestFromOtherDevice);
+
+  assert.equal(merged.color, 'green');
+  assert.equal(merged.isSkipped, false);
+  assert.equal(merged.title, 'Renamed on the other device');
+  assert.equal(merged.notes, 'Newer notes');
+});
+
 test('undo reverts only fields changed by the action and preserves unrelated newer changes', () => {
   const before: Plan = {
     id: 'edited-task',

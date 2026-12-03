@@ -2648,7 +2648,7 @@ function PlannerApp() {
   }, [activeUid, isOnline, t]);
 
   const handleUpdatePlan = React.useCallback(async (
-    p: Plan,
+    p: Partial<Plan> & Pick<Plan, 'id'>,
     options?: { suppressCompletionToast?: boolean; skipUndo?: boolean }
   ) => {
     if (!options?.skipUndo) captureUndoSnapshot();
@@ -2656,7 +2656,7 @@ function PlannerApp() {
     const isNewCompletion = Boolean(oldPlan && oldPlan.color !== 'green' && p.color === 'green');
     let streakEncouragement: string | null = null;
     if (isNewCompletion) {
-      void cancelScheduledNotificationById(makeNotificationId(p));
+      void cancelScheduledNotificationById(makeNotificationId({ ...oldPlan, ...p }));
       void playNotificationSound(settingsRef.current.notificationSound);
 
       if (!options?.suppressCompletionToast) {

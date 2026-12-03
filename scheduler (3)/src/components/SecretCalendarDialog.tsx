@@ -357,8 +357,8 @@ export function SecretCalendarDialog({
       setError(t('secretCalendarSaveError'));
     });
   };
-  const handleUpdatePlan = (plan: Plan) => {
-    void savePlans(plansRef.current.map((current) => current.id === plan.id ? plan : current)).catch((saveError: unknown) => {
+  const handleUpdatePlan = (plan: Partial<Plan> & Pick<Plan, 'id'>) => {
+    void savePlans(plansRef.current.map((current) => current.id === plan.id ? { ...current, ...plan } : current)).catch((saveError: unknown) => {
       console.error('Unable to update secret calendar plan:', saveError);
       setError(t('secretCalendarSaveError'));
     });
