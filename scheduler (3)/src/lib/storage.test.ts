@@ -30,6 +30,20 @@ test('streak history is normalized for local and cloud settings', () => {
   assert.deepEqual(settings.streakDays, ['2026-10-01', '2026-10-02']);
 });
 
+test('false skipped state is preserved in task normalization for cloud sync', () => {
+  const [notSkipped] = mergePlans([], [{
+    id: 'not-skipped',
+    title: 'Completed task',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'green',
+    isSkipped: false,
+  }]);
+
+  assert.equal(notSkipped.isSkipped, false);
+});
+
 test('remote settings win when newer than stale local settings', () => {
   const local = { ...defaultSettings, theme: 'light' as const, updatedAt: '2024-01-01T00:00:00.000Z' };
   const remote = { ...defaultSettings, theme: 'dark' as const, updatedAt: '2024-01-02T00:00:00.000Z' };
