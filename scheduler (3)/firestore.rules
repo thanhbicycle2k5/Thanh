@@ -57,7 +57,7 @@ service cloud.firestore {
       let allAllowedFields = [
         'id', 'title', 'date', 'startHour', 'startMinute', 'duration', 'color', 'notes', 'tags',
         'reminderMinutes', 'applyMode', 'applyDays', 'applyWeekInterval', 'applyWeekDays', 'applyUntil',
-        'createdAt', 'updatedAt', 'deviceId', 'syncStatus', 'version', 'isSynced', 'deletedAt'
+        'createdAt', 'updatedAt', 'deviceId', 'syncStatus', 'version', 'isSynced', 'isSkipped', 'deletedAt'
       ];
       
       return data.keys().hasAll(requiredFields)
@@ -68,7 +68,8 @@ service cloud.firestore {
         && data.startHour is number
         && data.duration is number
         && data.color is string
-        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 5000));
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 5000))
+        && (!('isSkipped' in data) || data.isSkipped is bool);
     }
 
     match /users/{userId} {
