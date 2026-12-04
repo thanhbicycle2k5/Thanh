@@ -46,6 +46,15 @@ export type CatColor = 'orange' | 'pink' | 'blue' | 'green' | 'purple' | 'yellow
 export type BackgroundType = 'color' | 'gradient' | 'image';
 export type WeekTransitionEffect = 'none' | 'fade' | 'slide';
 
+export interface Alarm {
+  id: string;
+  label: string;
+  time: string;
+  repeatDays: number[];
+  enabled: boolean;
+  oneTimeAt?: string;
+}
+
 export interface MusicTrack {
   id: string;
   name: string;
@@ -93,6 +102,7 @@ export interface AppSettings {
   localAIModel?: LocalAIModel;
   streakBest: number;
   streakDays: string[];
+  alarms?: Alarm[];
   updatedAt?: string;
 }
 

@@ -1,4 +1,4 @@
-import { Plan, AppSettings } from '../types';
+import { Plan, AppSettings, Alarm } from '../types';
 
 export const defaultSettings: AppSettings = {
   displayName: '',
@@ -29,6 +29,7 @@ export const defaultSettings: AppSettings = {
   localAIModel: 'qwen3:4b',
   streakBest: 0,
   streakDays: [],
+  alarms: [],
 };
 
 type PendingSyncScope = 'plans' | 'week_meta' | 'settings';
@@ -57,6 +58,37 @@ const isBackgroundConfig = (value: any): value is AppSettings['backgroundConfig'
     typeof value.value === 'string' &&
     (value.opacity === undefined || (typeof value.opacity === 'number' && Number.isFinite(value.opacity)))
   );
+};
+
+const normalizeAlarms = (value: unknown): Alarm[] => {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): Alarm[] => {
+    if (!item || typeof item !== 'object') return [];
+    const alarm = item as Partial<Alarm>;
+    if (
+      typeof alarm.id !== 'string' ||
+      typeof alarm.label !== 'string' ||
+      typeof alarm.time !== 'string' ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(alarm.time) ||
+      typeof alarm.enabled !== 'boolean'
+    ) return [];
+    const repeatDays = Array.isArray(alarm.repeatDays)
+      ? [...new Set(alarm.repeatDays.filter((day): day is number =>
+          Number.isInteger(day) && day >= 0 && day <= 6
+        ))].sort((a, b) => a - b)
+      : [];
+    const oneTimeAt = typeof alarm.oneTimeAt === 'string' && !Number.isNaN(Date.parse(alarm.oneTimeAt))
+      ? alarm.oneTimeAt
+      : undefined;
+    return [{
+      id: alarm.id,
+      label: alarm.label,
+      time: alarm.time,
+      repeatDays,
+      enabled: alarm.enabled,
+      ...(oneTimeAt ? { oneTimeAt } : {}),
+    }];
+  });
 };
 
 export const normalizeSettings = (raw: any): AppSettings => {
@@ -106,6 +138,7 @@ export const normalizeSettings = (raw: any): AppSettings => {
     streakDays: Array.isArray(obj.streakDays)
       ? [...new Set<string>(obj.streakDays.filter((day: unknown): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)))].sort()
       : defaultSettings.streakDays,
+    alarms: normalizeAlarms(obj.alarms),
   };
 
   if (typeof obj.updatedAt === 'string' && !Number.isNaN(new Date(obj.updatedAt).getTime())) {

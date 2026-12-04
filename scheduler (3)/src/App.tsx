@@ -30,6 +30,7 @@ import { calculateStreak, getCompletedDayKeys, getLocalDateKey, getPlanLocalDate
 import { getSchedulyMessage, SchedulyStatus, getRandomPomodoroEncouragementMessage } from './lib/schedulyMessages';
 import { healthTipsManager } from './lib/healthTips';
 import { requestUniversalNotificationPermission, registerNotificationWorker, cancelScheduledNotificationById, showImmediateNotification, buildNotificationTitle, buildNotificationBody, clearScheduledNotifications as clearAllWorkerNotifications, showNowNotification } from './lib/notification';
+import { getAlarmOccurrenceKey, isAlarmDueAt } from './lib/alarms';
 import { User } from 'firebase/auth';
 import { ScheduleGrid } from './components/ScheduleGrid';
 import { QuickNoteEditor } from './components/QuickNoteEditor';
@@ -74,6 +75,8 @@ import {
   Phone,
   Pencil,
   Gamepad2,
+  AlarmClock,
+  BellRing,
 } from 'lucide-react';
 import { Calendar as CalendarUI } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
@@ -81,13 +84,14 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { Card, CardContent } from '@/components/ui/card';
 import { translations, TranslationKey } from './lib/i18n';
-import { AppSettings, Language, Theme, CatMood, CatColor, BackgroundConfig } from './types';
+import { AppSettings, Language, Theme, CatMood, CatColor, BackgroundConfig, Alarm } from './types';
 import { motion, AnimatePresence } from 'motion/react';
 import { DynamicCat, getCatImage } from './components/DynamicCat';
 import { SpeechBubbleOverlay } from './components/SpeechBubbleOverlay';
 import { BackgroundCustomizer } from './components/BackgroundCustomizer';
 import { CelebrationEffect } from './components/CelebrationEffect';
 import { StreakSplash } from './components/StreakSplash';
+import { AlarmTab } from './components/AlarmTab';
 import { SchedulyChat } from './components/SchedulyChat';
 import { getRandomCatQuote } from './data/catQuotes';
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
@@ -589,6 +593,7 @@ function PlannerApp() {
     long: 15 * 60,
   };
   const [isPomodoroOpen, setIsPomodoroOpen] = React.useState(false);
+  const [activeTimerTab, setActiveTimerTab] = React.useState('pomodoro');
   const [pomodoroMode, setPomodoroMode] = React.useState<PomodoroMode>('work');
   const [pomodoroSecondsLeft, setPomodoroSecondsLeft] = React.useState(POMODORO_DURATIONS.work);
   const [pomodoroRunning, setPomodoroRunning] = React.useState(false);
@@ -596,6 +601,11 @@ function PlannerApp() {
   const [pomodoroSoundEnabled, setPomodoroSoundEnabled] = React.useState(true);
   const [pomodoroDeadline, setPomodoroDeadline] = React.useState<number | null>(null);
   const [pomodoroSessions, setPomodoroSessions] = React.useState(0);
+  const [activeAlarm, setActiveAlarm] = React.useState<Alarm | null>(null);
+  const activeAlarmRef = React.useRef<Alarm | null>(null);
+  const firedAlarmKeysRef = React.useRef<Set<string>>(new Set());
+  const alarmAudioContextRef = React.useRef<AudioContext | null>(null);
+  const alarmSnoozeTimeoutRef = React.useRef<number | null>(null);
   const [showCelebration, setShowCelebration] = React.useState(0);
   const [streakSplash, setStreakSplash] = React.useState(false);
   const [catMoodOverride, setCatMoodOverride] = React.useState<CatMood | null>(null);
@@ -713,6 +723,127 @@ function PlannerApp() {
     const interval = window.setInterval(tick, 1000);
     return () => window.clearInterval(interval);
   }, [pomodoroRunning, pomodoroDeadline, pomodoroMode, pomodoroSessions, settingsState.notificationSound]);
+
+  const prepareAlarmAudio = React.useCallback(() => {
+    if ((!alarmAudioContextRef.current || alarmAudioContextRef.current.state === 'closed')
+      && typeof window.AudioContext === 'function') {
+      alarmAudioContextRef.current = new window.AudioContext();
+    }
+    const context = alarmAudioContextRef.current;
+    if (context?.state === 'suspended') {
+      void context.resume().catch((error) => console.warn('Could not enable alarm audio:', error));
+    }
+  }, []);
+
+  const requestAlarmNotification = React.useCallback(() => {
+    prepareAlarmAudio();
+    void requestUniversalNotificationPermission()
+      .then((permission) => {
+        if (permission !== 'granted') {
+          toast.info(settingsState.language === 'vi'
+            ? 'Bật quyền thông báo của trình duyệt để nhận báo thức khi chuyển tab.'
+            : 'Allow browser notifications to see alarms when you switch tabs.');
+        }
+      })
+      .catch((error) => {
+        console.error('Could not request alarm notification permission:', error);
+        toast.error(settingsState.language === 'vi'
+          ? 'Không thể yêu cầu quyền thông báo.'
+          : 'Could not request notification permission.');
+      });
+  }, [prepareAlarmAudio, settingsState.language]);
+
+  React.useEffect(() => {
+    const storageKey = `task2goal_fired_alarms_${activeUid ?? 'guest'}`;
+    try {
+      const savedKeys: unknown = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]');
+      firedAlarmKeysRef.current = new Set(
+        Array.isArray(savedKeys) ? savedKeys.filter((key): key is string => typeof key === 'string') : []
+      );
+    } catch (error) {
+      console.error('Could not load fired alarm records:', error);
+      firedAlarmKeysRef.current = new Set();
+    }
+  }, [activeUid]);
+
+  React.useEffect(() => {
+    if (!activeAlarm) return;
+    const context = alarmAudioContextRef.current;
+    if (!context) return;
+    const playPattern = () => {
+      if (context.state === 'suspended') {
+        void context.resume().catch((error) => console.warn('Could not resume alarm audio:', error));
+      }
+      const startAt = context.currentTime;
+      [0, 0.38, 0.76].forEach((offset, index) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        const at = startAt + offset;
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(index === 1 ? 660 : 880, at);
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.22, at + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(at);
+        oscillator.stop(at + 0.32);
+      });
+    };
+    playPattern();
+    const intervalId = window.setInterval(playPattern, 1800);
+    return () => window.clearInterval(intervalId);
+  }, [activeAlarm]);
+
+  React.useEffect(() => () => {
+    if (alarmSnoozeTimeoutRef.current !== null) {
+      window.clearTimeout(alarmSnoozeTimeoutRef.current);
+    }
+    const context = alarmAudioContextRef.current;
+    if (context && context.state !== 'closed') {
+      void context.close()
+        .then(() => {
+          if (alarmAudioContextRef.current === context) alarmAudioContextRef.current = null;
+        })
+        .catch((error) => console.warn('Could not close alarm audio:', error));
+    }
+  }, []);
+
+  const stopAlarm = () => {
+    if (activeAlarmRef.current) {
+      void cancelScheduledNotificationById(`task2goal-alarm-${activeAlarmRef.current.id}`)
+        .catch((error) => console.error('Could not dismiss alarm notification:', error));
+    }
+    activeAlarmRef.current = null;
+    setActiveAlarm(null);
+  };
+
+  const snoozeAlarm = () => {
+    if (!activeAlarm) return;
+    const snoozedAlarm = activeAlarm;
+    void cancelScheduledNotificationById(`task2goal-alarm-${snoozedAlarm.id}`)
+      .catch((error) => console.error('Could not dismiss snoozed alarm notification:', error));
+    activeAlarmRef.current = null;
+    setActiveAlarm(null);
+    if (alarmSnoozeTimeoutRef.current !== null) {
+      window.clearTimeout(alarmSnoozeTimeoutRef.current);
+    }
+    const ringSnoozedAlarm = () => {
+      if (activeAlarmRef.current) {
+        alarmSnoozeTimeoutRef.current = window.setTimeout(ringSnoozedAlarm, 1000);
+        return;
+      }
+      activeAlarmRef.current = snoozedAlarm;
+      setActiveAlarm(snoozedAlarm);
+      alarmSnoozeTimeoutRef.current = null;
+      void showNowNotification(
+        settingsState.language === 'vi' ? 'Báo lại sau 5 phút' : 'Snoozed alarm',
+        snoozedAlarm.label,
+        `task2goal-alarm-snooze-${snoozedAlarm.id}`
+      ).catch((error) => console.error('Could not show snoozed alarm notification:', error));
+    };
+    alarmSnoozeTimeoutRef.current = window.setTimeout(ringSnoozedAlarm, 5 * 60 * 1000);
+  };
 
   const togglePomodoro = () => {
     if (pomodoroRunning) {
@@ -853,6 +984,52 @@ function PlannerApp() {
       queueSettingsCloudSave(activeUid, updated, currentSettings, settingsEditRevisionRef.current);
     }
   }, [activeUid, clearAllScheduledNotifications, queueSettingsCloudSave]);
+
+  React.useEffect(() => {
+    const alarms = settingsState.alarms ?? [];
+    const storageKey = `task2goal_fired_alarms_${activeUid ?? 'guest'}`;
+    const checkAlarms = () => {
+      if (activeAlarmRef.current) return;
+      const now = new Date();
+      const dueAlarm = alarms.find((alarm) => {
+        if (!isAlarmDueAt(alarm, now)) return false;
+        return !firedAlarmKeysRef.current.has(getAlarmOccurrenceKey(alarm, now));
+      });
+      if (!dueAlarm) return;
+
+      const occurrenceKey = getAlarmOccurrenceKey(dueAlarm, now);
+      firedAlarmKeysRef.current.add(occurrenceKey);
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify([...firedAlarmKeysRef.current]));
+      } catch (error) {
+        console.error('Could not save fired alarm record:', error);
+      }
+
+      activeAlarmRef.current = dueAlarm;
+      setActiveAlarm(dueAlarm);
+      if (dueAlarm.oneTimeAt) {
+        handleUpdateSettings({
+          alarms: alarms.map((alarm) => alarm.id === dueAlarm.id ? { ...alarm, enabled: false } : alarm),
+        });
+      }
+      const title = settingsState.language === 'vi' ? 'Đến giờ báo thức!' : 'Alarm time!';
+      void showNowNotification(title, dueAlarm.label, `task2goal-alarm-${dueAlarm.id}`)
+        .catch((error) => console.error('Could not show alarm notification:', error));
+    };
+
+    checkAlarms();
+    const intervalId = window.setInterval(checkAlarms, 1000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') checkAlarms();
+    };
+    window.addEventListener('focus', checkAlarms);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', checkAlarms);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [activeUid, handleUpdateSettings, settingsState.alarms, settingsState.language]);
 
   const handleSettingsOpenChange = React.useCallback((open: boolean) => {
     if (open) {
@@ -3885,13 +4062,19 @@ function PlannerApp() {
                   exit={{ opacity: 0, scale: 0.9, y: 10 }}
                   style={{ touchAction: 'none' }}
                   onPointerDown={(e) => e.stopPropagation()}
-                  className="absolute z-40 w-64 right-0 bottom-16 border shadow-2xl rounded-xl overflow-hidden cursor-move bg-card"
+                  className="absolute z-40 right-0 bottom-16 w-[min(22rem,calc(100vw-2rem))] border shadow-2xl rounded-xl overflow-hidden cursor-move bg-card"
                 >
-                  <div className="p-4 space-y-4">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-sm uppercase tracking-wider">{t('pomodoro')}</h3>
-                      <Badge variant="outline">{pomodoroSessions} {t('sessions')}</Badge>
-                    </div>
+                  <div className="p-3">
+                    <Tabs value={activeTimerTab} onValueChange={setActiveTimerTab} className="gap-3">
+                      <TabsList className="grid w-full grid-cols-2">
+                        <TabsTrigger value="pomodoro">{t('pomodoro')}</TabsTrigger>
+                        <TabsTrigger value="alarm"><AlarmClock className="h-4 w-4" />{t('alarm')}</TabsTrigger>
+                      </TabsList>
+                      <TabsContent value="pomodoro" className="space-y-4">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-sm uppercase tracking-wider">{t('pomodoro')}</h3>
+                          <Badge variant="outline">{pomodoroSessions} {t('sessions')}</Badge>
+                        </div>
                     
                     <div className={cn(
                       "text-center py-6 rounded-2xl transition-colors duration-500",
@@ -3978,6 +4161,16 @@ function PlannerApp() {
                         <RotateCcw className="w-4 h-4" />
                       </Button>
                     </div>
+                      </TabsContent>
+                      <TabsContent value="alarm">
+                        <AlarmTab
+                          alarms={settingsState.alarms ?? []}
+                          language={settingsState.language}
+                          onChange={(alarms) => handleUpdateSettings({ alarms })}
+                          onRequestNotification={requestAlarmNotification}
+                        />
+                      </TabsContent>
+                    </Tabs>
                   </div>
                 </motion.div>
               )}
@@ -4163,6 +4356,28 @@ function PlannerApp() {
 
       <CelebrationEffect trigger={showCelebration} count={20} />
       <Toaster position="top-center" className="stationary-toaster" />
+      {activeAlarm && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" role="alertdialog" aria-modal="true" aria-labelledby="alarm-ring-title">
+          <div className="w-full max-w-sm animate-in zoom-in-95 rounded-3xl border border-red-500/30 bg-card p-6 text-center shadow-[0_24px_100px_rgba(0,0,0,0.5)]">
+            <div className="mx-auto mb-4 flex h-16 w-16 animate-pulse items-center justify-center rounded-full bg-red-500/10 text-red-600 dark:text-red-400">
+              <BellRing className="h-8 w-8" />
+            </div>
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-red-600 dark:text-red-400">
+              {settingsState.language === 'vi' ? 'Đến giờ báo thức' : 'Alarm time'}
+            </p>
+            <h2 id="alarm-ring-title" className="mt-2 text-4xl font-black font-mono tracking-tight">{activeAlarm.time}</h2>
+            <p className="mt-2 text-lg font-semibold">{activeAlarm.label}</p>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={snoozeAlarm}>
+                {settingsState.language === 'vi' ? 'Báo lại sau 5 phút' : 'Snooze 5 min'}
+              </Button>
+              <Button type="button" className="h-11 rounded-xl bg-red-600 font-bold text-white hover:bg-red-700" onClick={stopAlarm}>
+                {settingsState.language === 'vi' ? 'Tắt' : 'Stop'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       {streakSplash && (
         <StreakSplash
           open
