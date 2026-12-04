@@ -1,0 +1,248 @@
+import * as React from 'react';
+import { Alarm } from '../types';
+import { CLOCK_TIMER_ID, getNextAlarmDate } from '../lib/alarms';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import { AlarmClock, Clock3, Play, Square } from 'lucide-react';
+
+type ClockTimerMode = 'clock' | 'countdown';
+
+type ClockTimerTabProps = {
+  alarms: Alarm[];
+  language: 'en' | 'vi';
+  onChange: (alarms: Alarm[]) => void;
+  onRequestNotification: () => void;
+};
+
+function padTime(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+function getLocalTime(date: Date): string {
+  return `${padTime(date.getHours())}:${padTime(date.getMinutes())}`;
+}
+
+function AnalogClock({ hours, minutes, seconds }: { hours: number; minutes: number; seconds: number }) {
+  const hourAngle = ((hours % 12) + minutes / 60) * 30;
+  const minuteAngle = (minutes + seconds / 60) * 6;
+  const secondAngle = seconds * 6;
+
+  return (
+    <svg viewBox="0 0 200 200" className="h-44 w-44 drop-shadow-sm" role="img" aria-label={`${padTime(hours)}:${padTime(minutes)}:${padTime(seconds)}`}>
+      <circle cx="100" cy="100" r="94" className="fill-background stroke-border" strokeWidth="2" />
+      {Array.from({ length: 60 }, (_, index) => (
+        <line
+          key={index}
+          x1="100"
+          y1={index % 5 === 0 ? 13 : 17}
+          x2="100"
+          y2={index % 5 === 0 ? 25 : 21}
+          transform={`rotate(${index * 6} 100 100)`}
+          className={index % 5 === 0 ? 'stroke-foreground/70' : 'stroke-muted-foreground/35'}
+          strokeWidth={index % 5 === 0 ? 2 : 1}
+          strokeLinecap="round"
+        />
+      ))}
+      {Array.from({ length: 12 }, (_, index) => {
+        const angle = ((index + 1) * 30 - 90) * Math.PI / 180;
+        const x = 100 + Math.cos(angle) * 69;
+        const y = 100 + Math.sin(angle) * 69;
+        return (
+          <text
+            key={index}
+            x={x}
+            y={y}
+            className="fill-foreground text-[11px] font-semibold"
+            dominantBaseline="middle"
+            textAnchor="middle"
+          >
+            {index + 1}
+          </text>
+        );
+      })}
+      <line
+        x1="100" y1="100" x2="100" y2="57"
+        transform={`rotate(${hourAngle} 100 100)`}
+        className="stroke-foreground"
+        strokeWidth="5"
+        strokeLinecap="round"
+      />
+      <line
+        x1="100" y1="100" x2="100" y2="37"
+        transform={`rotate(${minuteAngle} 100 100)`}
+        className="stroke-foreground/80"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <line
+        x1="100" y1="111" x2="100" y2="29"
+        transform={`rotate(${secondAngle} 100 100)`}
+        className="stroke-red-500"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <circle cx="100" cy="100" r="4" className="fill-red-500" />
+    </svg>
+  );
+}
+
+export function ClockTimerTab({ alarms, language, onChange, onRequestNotification }: ClockTimerTabProps) {
+  const isVietnamese = language === 'vi';
+  const scheduledTimer = alarms.find((alarm) => alarm.id === CLOCK_TIMER_ID && alarm.enabled && alarm.oneTimeAt);
+  const [now, setNow] = React.useState(() => new Date());
+  const [mode, setMode] = React.useState<ClockTimerMode>(scheduledTimer?.timerMode ?? 'clock');
+  const [clockTime, setClockTime] = React.useState(() => scheduledTimer?.time ?? getLocalTime(new Date(Date.now() + 60 * 60 * 1000)));
+  const [hours, setHours] = React.useState(0);
+  const [minutes, setMinutes] = React.useState(5);
+  const [seconds, setSeconds] = React.useState(0);
+
+  React.useEffect(() => {
+    const intervalId = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  React.useEffect(() => {
+    if (!scheduledTimer) return;
+    setMode(scheduledTimer.timerMode ?? 'clock');
+    setClockTime(scheduledTimer.time);
+  }, [scheduledTimer?.id, scheduledTimer?.oneTimeAt, scheduledTimer?.time, scheduledTimer?.timerMode]);
+
+  const remainingSeconds = scheduledTimer?.oneTimeAt
+    ? Math.max(0, Math.ceil((Date.parse(scheduledTimer.oneTimeAt) - now.getTime()) / 1000))
+    : null;
+  const isCountdownFace = scheduledTimer?.timerMode === 'countdown' || (!scheduledTimer && mode === 'countdown');
+  const faceSeconds = isCountdownFace && remainingSeconds !== null
+    ? remainingSeconds
+    : isCountdownFace
+      ? hours * 3600 + minutes * 60 + seconds
+      : now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const faceHours = Math.floor(faceSeconds / 3600);
+  const faceMinutes = Math.floor((faceSeconds % 3600) / 60);
+  const faceRemainderSeconds = faceSeconds % 60;
+
+  const startTimer = () => {
+    if (mode === 'clock' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(clockTime)) return;
+    const target = mode === 'clock'
+      ? getNextAlarmDate(clockTime)
+      : new Date(Date.now() + (hours * 3600 + minutes * 60 + seconds) * 1000);
+    const duration = hours * 3600 + minutes * 60 + seconds;
+    if (mode === 'countdown' && duration <= 0) return;
+
+    const timer: Alarm = {
+      id: CLOCK_TIMER_ID,
+      label: mode === 'clock'
+        ? (isVietnamese ? 'Chuông đến giờ' : 'Time alarm')
+        : (isVietnamese ? 'Đếm ngược hoàn tất' : 'Countdown complete'),
+      time: getLocalTime(target),
+      repeatDays: [],
+      enabled: true,
+      oneTimeAt: target.toISOString(),
+      timerMode: mode,
+    };
+    onChange([timer]);
+    onRequestNotification();
+  };
+
+  const cancelTimer = () => onChange(alarms.filter((alarm) => alarm.id !== CLOCK_TIMER_ID));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-col items-center gap-2">
+        <AnalogClock hours={faceHours} minutes={faceMinutes} seconds={faceRemainderSeconds} />
+        <div className="font-mono text-2xl font-semibold tabular-nums tracking-widest">
+          {padTime(faceHours)}:{padTime(faceMinutes)}:{padTime(faceRemainderSeconds)}
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          {isCountdownFace
+            ? (isVietnamese ? 'Thời lượng còn lại' : 'Time remaining')
+            : now.toLocaleDateString(isVietnamese ? 'vi-VN' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+        <Button
+          type="button"
+          size="sm"
+          variant={mode === 'clock' ? 'secondary' : 'ghost'}
+          className={cn('h-8 rounded-lg text-xs', mode === 'clock' && 'bg-background shadow-sm')}
+          onClick={() => setMode('clock')}
+        >
+          <Clock3 className="mr-1.5 h-3.5 w-3.5" />
+          {isVietnamese ? 'Giờ cụ thể' : 'Clock time'}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={mode === 'countdown' ? 'secondary' : 'ghost'}
+          className={cn('h-8 rounded-lg text-xs', mode === 'countdown' && 'bg-background shadow-sm')}
+          onClick={() => setMode('countdown')}
+        >
+          <AlarmClock className="mr-1.5 h-3.5 w-3.5" />
+          {isVietnamese ? 'Đếm ngược' : 'Countdown'}
+        </Button>
+      </div>
+
+      {mode === 'clock' ? (
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3 py-2">
+          <span className="text-xs font-medium">{isVietnamese ? 'Chuông lúc' : 'Ring at'}</span>
+          <Input
+            type="time"
+            value={clockTime}
+            onChange={(event) => setClockTime(event.target.value)}
+            required
+            className="w-32 bg-background"
+            aria-label={isVietnamese ? 'Chọn giờ báo chuông' : 'Choose alarm time'}
+          />
+        </label>
+      ) : (
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { label: isVietnamese ? 'Giờ' : 'Hours', value: hours, set: setHours, max: 99 },
+            { label: isVietnamese ? 'Phút' : 'Minutes', value: minutes, set: setMinutes, max: 59 },
+            { label: isVietnamese ? 'Giây' : 'Seconds', value: seconds, set: setSeconds, max: 59 },
+          ].map(({ label, value, set, max }) => (
+            <label key={label} className="space-y-1 text-center">
+              <span className="text-[10px] text-muted-foreground">{label}</span>
+              <Input
+                type="number"
+                min={0}
+                max={max}
+                value={value}
+                onChange={(event) => set(Math.min(max, Math.max(0, Number(event.target.value) || 0)))}
+                className="h-9 bg-background text-center font-mono"
+                aria-label={label}
+              />
+            </label>
+          ))}
+        </div>
+      )}
+
+      {scheduledTimer && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-[#107C41]/30 bg-[#107C41]/5 px-3 py-2 text-xs">
+          <span className="font-medium">
+            {scheduledTimer.timerMode === 'countdown'
+              ? (isVietnamese ? `Còn ${padTime(Math.floor((remainingSeconds ?? 0) / 3600))}:${padTime(Math.floor(((remainingSeconds ?? 0) % 3600) / 60))}:${padTime((remainingSeconds ?? 0) % 60)}` : `Remaining ${padTime(Math.floor((remainingSeconds ?? 0) / 3600))}:${padTime(Math.floor(((remainingSeconds ?? 0) % 3600) / 60))}:${padTime((remainingSeconds ?? 0) % 60)}`)
+              : (isVietnamese ? `Chuông lúc ${scheduledTimer.time}` : `Alarm set for ${scheduledTimer.time}`)}
+          </span>
+          <Button type="button" size="xs" variant="ghost" className="h-7 px-2 text-muted-foreground" onClick={cancelTimer}>
+            <Square className="mr-1 h-3 w-3" />
+            {isVietnamese ? 'Hủy' : 'Cancel'}
+          </Button>
+        </div>
+      )}
+
+      <Button
+        type="button"
+        className="h-10 w-full rounded-xl font-semibold"
+        onClick={startTimer}
+        disabled={mode === 'clock' ? !/^([01]\d|2[0-3]):[0-5]\d$/.test(clockTime) : hours + minutes + seconds === 0}
+      >
+        <Play className="mr-2 h-4 w-4" />
+        {mode === 'clock'
+          ? (isVietnamese ? 'Đặt giờ chuông' : 'Set alarm')
+          : (isVietnamese ? 'Bắt đầu đếm ngược' : 'Start countdown')}
+      </Button>
+    </div>
+  );
+}

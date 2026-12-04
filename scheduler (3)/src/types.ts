@@ -53,6 +53,7 @@ export interface Alarm {
   repeatDays: number[];
   enabled: boolean;
   oneTimeAt?: string;
+  timerMode?: 'clock' | 'countdown';
 }
 
 export interface MusicTrack {

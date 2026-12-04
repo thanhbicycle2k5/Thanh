@@ -11,7 +11,7 @@ This contains everything you need to run your app locally.
 - Cloud synchronization with Firebase
 - Public weekly, monthly, and yearly leaderboards based on task completion rate
 - Local-first storage with automatic migration
-- Pomodoro timer and local-first alarms with weekday repeats, snooze, browser notifications, and account sync
+- Pomodoro timer and analog clock timer with time-of-day alarms, countdown, snooze, browser notifications, and account sync
 - Offline world-knowledge quiz with timed questions, cat reactions, local scores, and shareable results
 - Bundled Vietnamese starter pack and 1,000 bilingual Open Trivia Database questions for offline play
 - Synthesized environmental sounds for notifications

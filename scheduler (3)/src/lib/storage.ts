@@ -87,6 +87,9 @@ const normalizeAlarms = (value: unknown): Alarm[] => {
       repeatDays,
       enabled: alarm.enabled,
       ...(oneTimeAt ? { oneTimeAt } : {}),
+      ...(alarm.timerMode === 'clock' || alarm.timerMode === 'countdown'
+        ? { timerMode: alarm.timerMode }
+        : {}),
     }];
   });
 };

@@ -30,7 +30,7 @@ import { calculateStreak, getCompletedDayKeys, getLocalDateKey, getPlanLocalDate
 import { getSchedulyMessage, SchedulyStatus, getRandomPomodoroEncouragementMessage } from './lib/schedulyMessages';
 import { healthTipsManager } from './lib/healthTips';
 import { requestUniversalNotificationPermission, registerNotificationWorker, cancelScheduledNotificationById, showImmediateNotification, buildNotificationTitle, buildNotificationBody, clearScheduledNotifications as clearAllWorkerNotifications, showNowNotification } from './lib/notification';
-import { getAlarmOccurrenceKey, isAlarmDueAt } from './lib/alarms';
+import { CLOCK_TIMER_ID, getAlarmOccurrenceKey, isAlarmDueAt } from './lib/alarms';
 import { User } from 'firebase/auth';
 import { ScheduleGrid } from './components/ScheduleGrid';
 import { QuickNoteEditor } from './components/QuickNoteEditor';
@@ -91,7 +91,7 @@ import { SpeechBubbleOverlay } from './components/SpeechBubbleOverlay';
 import { BackgroundCustomizer } from './components/BackgroundCustomizer';
 import { CelebrationEffect } from './components/CelebrationEffect';
 import { StreakSplash } from './components/StreakSplash';
-import { AlarmTab } from './components/AlarmTab';
+import { ClockTimerTab } from './components/ClockTimerTab';
 import { SchedulyChat } from './components/SchedulyChat';
 import { getRandomCatQuote } from './data/catQuotes';
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
@@ -986,7 +986,7 @@ function PlannerApp() {
   }, [activeUid, clearAllScheduledNotifications, queueSettingsCloudSave]);
 
   React.useEffect(() => {
-    const alarms = settingsState.alarms ?? [];
+    const alarms = (settingsState.alarms ?? []).filter((alarm) => alarm.id === CLOCK_TIMER_ID);
     const storageKey = `task2goal_fired_alarms_${activeUid ?? 'guest'}`;
     const checkAlarms = () => {
       if (activeAlarmRef.current) return;
@@ -4064,13 +4064,25 @@ function PlannerApp() {
                   onPointerDown={(e) => e.stopPropagation()}
                   className="absolute z-40 right-0 bottom-16 w-[min(22rem,calc(100vw-2rem))] border shadow-2xl rounded-xl overflow-hidden cursor-move bg-card"
                 >
-                  <div className="p-3">
-                    <Tabs value={activeTimerTab} onValueChange={setActiveTimerTab} className="gap-3">
-                      <TabsList className="grid w-full grid-cols-2">
-                        <TabsTrigger value="pomodoro">{t('pomodoro')}</TabsTrigger>
-                        <TabsTrigger value="alarm"><AlarmClock className="h-4 w-4" />{t('alarm')}</TabsTrigger>
-                      </TabsList>
-                      <TabsContent value="pomodoro" className="space-y-4">
+                  <Tabs value={activeTimerTab} onValueChange={setActiveTimerTab} className="gap-0">
+                      <div className="px-3 pt-3">
+                        <TabsList className="grid h-11 w-full grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/50 p-1">
+                          <TabsTrigger
+                            value="pomodoro"
+                            className="h-full rounded-t-lg rounded-b-none border border-transparent text-xs data-active:border-border data-active:border-b-card data-active:bg-card data-active:text-foreground data-active:shadow-none after:hidden"
+                          >
+                            {t('pomodoro')}
+                          </TabsTrigger>
+                          <TabsTrigger
+                            value="alarm"
+                            className="h-full rounded-t-lg rounded-b-none border border-transparent text-xs data-active:border-border data-active:border-b-card data-active:bg-card data-active:text-foreground data-active:shadow-none after:hidden"
+                          >
+                            <AlarmClock className="h-4 w-4" />
+                            {t('timer')}
+                          </TabsTrigger>
+                        </TabsList>
+                      </div>
+                      <TabsContent value="pomodoro" className="h-[min(65vh,30rem)] space-y-4 overflow-y-auto overscroll-contain p-3">
                         <div className="flex items-center gap-2">
                           <h3 className="font-bold text-sm uppercase tracking-wider">{t('pomodoro')}</h3>
                           <Badge variant="outline">{pomodoroSessions} {t('sessions')}</Badge>
@@ -4162,16 +4174,15 @@ function PlannerApp() {
                       </Button>
                     </div>
                       </TabsContent>
-                      <TabsContent value="alarm">
-                        <AlarmTab
+                      <TabsContent value="alarm" className="h-[min(65vh,30rem)] overflow-y-auto overscroll-contain p-3">
+                        <ClockTimerTab
                           alarms={settingsState.alarms ?? []}
                           language={settingsState.language}
                           onChange={(alarms) => handleUpdateSettings({ alarms })}
                           onRequestNotification={requestAlarmNotification}
                         />
                       </TabsContent>
-                    </Tabs>
-                  </div>
+                  </Tabs>
                 </motion.div>
               )}
             </AnimatePresence>

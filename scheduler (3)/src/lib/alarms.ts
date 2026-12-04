@@ -1,5 +1,7 @@
 import { Alarm } from '../types';
 
+export const CLOCK_TIMER_ID = 'clock-timer';
+
 export function isAlarmDueAt(alarm: Alarm, now: Date): boolean {
   if (!alarm.enabled) return false;
 
