@@ -75,7 +75,6 @@ import {
   Phone,
   Pencil,
   Gamepad2,
-  AlarmClock,
   BellRing,
 } from 'lucide-react';
 import { Calendar as CalendarUI } from '@/components/ui/calendar';
@@ -4064,7 +4063,7 @@ function PlannerApp() {
                   onPointerDown={(e) => e.stopPropagation()}
                   className="absolute z-40 right-0 bottom-16 w-[min(22rem,calc(100vw-2rem))] border shadow-2xl rounded-xl overflow-hidden cursor-move bg-card"
                 >
-                  <Tabs value={activeTimerTab} onValueChange={setActiveTimerTab} className="gap-0">
+                  <Tabs value={activeTimerTab} onValueChange={setActiveTimerTab} className="w-full flex-col gap-0">
                       <div className="px-3 pt-3">
                         <TabsList className="grid h-11 w-full grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/50 p-1">
                           <TabsTrigger
@@ -4077,7 +4076,6 @@ function PlannerApp() {
                             value="alarm"
                             className="h-full rounded-t-lg rounded-b-none border border-transparent text-xs data-active:border-border data-active:border-b-card data-active:bg-card data-active:text-foreground data-active:shadow-none after:hidden"
                           >
-                            <AlarmClock className="h-4 w-4" />
                             {t('timer')}
                           </TabsTrigger>
                         </TabsList>

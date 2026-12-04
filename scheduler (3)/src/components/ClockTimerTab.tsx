@@ -93,9 +93,12 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
   const [now, setNow] = React.useState(() => new Date());
   const [mode, setMode] = React.useState<ClockTimerMode>(scheduledTimer?.timerMode ?? 'clock');
   const [clockTime, setClockTime] = React.useState(() => scheduledTimer?.time ?? getLocalTime(new Date(Date.now() + 60 * 60 * 1000)));
-  const [hours, setHours] = React.useState(0);
-  const [minutes, setMinutes] = React.useState(5);
-  const [seconds, setSeconds] = React.useState(0);
+  const [hours, setHours] = React.useState('0');
+  const [minutes, setMinutes] = React.useState('5');
+  const [seconds, setSeconds] = React.useState('0');
+  const durationHours = Math.min(99, Number(hours) || 0);
+  const durationMinutes = Math.min(59, Number(minutes) || 0);
+  const durationSeconds = Math.min(59, Number(seconds) || 0);
 
   React.useEffect(() => {
     const intervalId = window.setInterval(() => setNow(new Date()), 1000);
@@ -115,7 +118,7 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
   const faceSeconds = isCountdownFace && remainingSeconds !== null
     ? remainingSeconds
     : isCountdownFace
-      ? hours * 3600 + minutes * 60 + seconds
+      ? durationHours * 3600 + durationMinutes * 60 + durationSeconds
       : now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
   const faceHours = Math.floor(faceSeconds / 3600);
   const faceMinutes = Math.floor((faceSeconds % 3600) / 60);
@@ -125,8 +128,8 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
     if (mode === 'clock' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(clockTime)) return;
     const target = mode === 'clock'
       ? getNextAlarmDate(clockTime)
-      : new Date(Date.now() + (hours * 3600 + minutes * 60 + seconds) * 1000);
-    const duration = hours * 3600 + minutes * 60 + seconds;
+      : new Date(Date.now() + (durationHours * 3600 + durationMinutes * 60 + durationSeconds) * 1000);
+    const duration = durationHours * 3600 + durationMinutes * 60 + durationSeconds;
     if (mode === 'countdown' && duration <= 0) return;
 
     const timer: Alarm = {
@@ -205,11 +208,13 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
             <label key={label} className="space-y-1 text-center">
               <span className="text-[10px] text-muted-foreground">{label}</span>
               <Input
-                type="number"
-                min={0}
-                max={max}
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={String(max).length}
                 value={value}
-                onChange={(event) => set(Math.min(max, Math.max(0, Number(event.target.value) || 0)))}
+                onChange={(event) => set(event.target.value.replace(/\D/g, '').slice(0, String(max).length))}
+                onBlur={() => set(String(Math.min(max, Number(value) || 0)))}
                 className="h-9 bg-background text-center font-mono"
                 aria-label={label}
               />
@@ -236,7 +241,9 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
         type="button"
         className="h-10 w-full rounded-xl font-semibold"
         onClick={startTimer}
-        disabled={mode === 'clock' ? !/^([01]\d|2[0-3]):[0-5]\d$/.test(clockTime) : hours + minutes + seconds === 0}
+        disabled={mode === 'clock'
+          ? !/^([01]\d|2[0-3]):[0-5]\d$/.test(clockTime)
+          : durationHours + durationMinutes + durationSeconds === 0}
       >
         <Play className="mr-2 h-4 w-4" />
         {mode === 'clock'
