@@ -4061,9 +4061,9 @@ function PlannerApp() {
                   exit={{ opacity: 0, scale: 0.9, y: 10 }}
                   style={{ touchAction: 'none' }}
                   onPointerDown={(e) => e.stopPropagation()}
-                  className="absolute z-40 right-0 bottom-16 w-[min(22rem,calc(100vw-2rem))] border shadow-2xl rounded-xl overflow-hidden cursor-move bg-card"
+                  className="absolute z-40 right-0 bottom-16 h-[calc(min(65vh,30rem)+3.75rem)] w-[min(22rem,calc(100vw-2rem))] border shadow-2xl rounded-xl overflow-hidden cursor-move bg-card"
                 >
-                  <Tabs value={activeTimerTab} onValueChange={setActiveTimerTab} className="w-full flex-col gap-0">
+                  <Tabs value={activeTimerTab} onValueChange={setActiveTimerTab} className="h-full w-full flex-col gap-0">
                       <div className="px-3 pt-3">
                         <TabsList className="grid h-11 w-full grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/50 p-1">
                           <TabsTrigger
