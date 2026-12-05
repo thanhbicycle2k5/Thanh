@@ -1,4 +1,4 @@
-const APP_SHELL_CACHE = 'task2goal-app-shell-v7';
+const APP_SHELL_CACHE = 'task2goal-app-shell-v8';
 const SCHEDULE_CACHE_NAME = 'scheduly-notifications-v1';
 const SCHEDULY_NOTIFICATION_MESSAGE = 'SCHEDULY_SCHEDULE_NOTIFICATION';
 const SCHEDULY_CLEAR_ALL_NOTIFICATIONS = 'SCHEDULY_CLEAR_ALL_NOTIFICATIONS';
@@ -112,6 +112,10 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  if (url.pathname === '/api/news') {
     return;
   }
 
