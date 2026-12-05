@@ -128,7 +128,11 @@ function QuickNoteEditorComponent({ uid, isMobile, isOpen, onOpenChange, t }: Qu
       type="button"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={toggleOnClick ? () => onOpenChange(!isOpen) : undefined}
-      className="flex h-12 w-12 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-2xl transition-all hover:scale-110 active:scale-95"
+      className={`flex h-12 w-12 items-center justify-center rounded-full border shadow-2xl transition-all hover:scale-110 active:scale-95 ${
+        isOpen
+          ? 'border-[#107C41] bg-[#107C41] text-white shadow-[0_0_18px_rgba(16,124,65,0.45)]'
+          : 'border-border bg-background text-foreground'
+      }`}
       aria-label={t('quickNoteTitle')}
       title={t('quickNoteTitle')}
       aria-expanded={isOpen}

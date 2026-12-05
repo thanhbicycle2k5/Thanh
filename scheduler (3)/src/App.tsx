@@ -4123,14 +4123,16 @@ function PlannerApp() {
               onPointerDown={(event) => event.stopPropagation()}
               onClick={() => setIsLeaderboardOpen((open) => !open)}
               className={cn(
-                "h-12 w-12 rounded-full border border-border bg-background text-foreground shadow-2xl transition-all hover:scale-110 active:scale-95",
-                isLeaderboardOpen && "border-yellow-500/60 bg-yellow-500/10"
+                "h-12 w-12 rounded-full border shadow-2xl transition-all hover:scale-110 active:scale-95",
+                isLeaderboardOpen
+                  ? "border-[#107C41] bg-[#107C41] text-white shadow-[0_0_18px_rgba(16,124,65,0.45)]"
+                  : "border-border bg-background text-foreground"
               )}
               title={t('leaderboardTitle')}
               aria-label={t('leaderboardTitle')}
               aria-expanded={isLeaderboardOpen}
             >
-              <Trophy className="mx-auto h-5 w-5 text-yellow-500" />
+              <Trophy className={cn("mx-auto h-5 w-5", isLeaderboardOpen ? "text-white" : "text-yellow-500")} />
             </button>
           )}
 
