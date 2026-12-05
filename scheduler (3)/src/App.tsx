@@ -3131,8 +3131,10 @@ function PlannerApp() {
     return Array.from({ length: 21 }, (_, i) => addWeeks(today, i - 10));
   }, []);
   const summaryWeekGroups = React.useMemo(() => {
-    const currentWeek = startOfWeek(new Date(), { weekStartsOn: 1 });
-    const weeks = Array.from({ length: 52 }, (_, index) => addWeeks(currentWeek, index - 26));
+    const year = getISOWeekYear(selectedWeekStart);
+    const firstWeek = startOfWeek(new Date(year, 0, 4), { weekStartsOn: 1 });
+    const lastWeek = startOfWeek(new Date(year, 11, 28), { weekStartsOn: 1 });
+    const weeks = Array.from({ length: getISOWeek(lastWeek) }, (_, index) => addWeeks(firstWeek, index));
     return weeks.reduce<Array<{ year: number; weeks: Date[] }>>((groups, week) => {
       const year = getISOWeekYear(week);
       const currentGroup = groups[groups.length - 1];
@@ -3143,7 +3145,7 @@ function PlannerApp() {
       }
       return groups;
     }, []);
-  }, []);
+  }, [selectedWeekStart]);
 
   // Determine cat mood based on current state
   const getCatMood = React.useCallback((): CatMood => {
