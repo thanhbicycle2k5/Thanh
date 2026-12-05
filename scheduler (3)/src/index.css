@@ -22,7 +22,7 @@
 .shared-attribution { width: min(1120px, 100%); flex: 0 0 auto; margin: 8px auto 0; color: #64748b; font-size: 11px; text-align: right; }
 .shared-week-title { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
 .shared-week-page table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11px; }
-.shared-week-page th, .shared-week-page td { border: 1px solid #cbd5e1; height: 34px; padding: 5px; text-align: center; vertical-align: middle; }
+.shared-week-page th, .shared-week-page td { border: 1px solid #000; height: 34px; padding: 5px; text-align: center; vertical-align: middle; }
 .shared-week-page th { background: #e2e8f0; font-weight: 800; }
 .shared-week-page th small, .shared-week-page td small { display: block; font-size: 9px; opacity: .65; }
 .shared-time-column { width: 58px; background: #f8fafc; font-weight: 700; }
@@ -94,8 +94,8 @@
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
     --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.72 0 0);
-    --input: oklch(0.922 0 0);
+    --border: #000;
+    --input: #000;
     --ring: oklch(0.708 0 0);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
@@ -112,6 +112,10 @@
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.708 0 0);
     --chart-track: theme('colors.slate.200');
+}
+
+:root:not(.dark) * {
+    border-color: #000;
 }
 
 .dark {
