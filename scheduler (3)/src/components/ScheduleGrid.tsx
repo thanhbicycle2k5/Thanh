@@ -1455,7 +1455,9 @@ function ScheduleGridComponent({
 
   return (
     <div
-      className="relative w-full rounded-none border transition-colors border-border"
+      data-schedule-grid
+      data-theme={theme}
+      className="schedule-grid relative w-full rounded-none border transition-colors border-border"
       style={{ backgroundColor: 'transparent' }}
     >
       <div

@@ -27,6 +27,8 @@
 .shared-week-page th small, .shared-week-page td small { display: block; font-size: 9px; opacity: .65; }
 .shared-time-column { width: 58px; background: #f8fafc; font-weight: 700; }
 .shared-state { min-height: 100vh; display: grid; place-items: center; gap: 8px; color: #475569; }
+.schedule-grid[data-theme="light"] th,
+.schedule-grid[data-theme="light"] td { border-width: 2px; }
 @media print { .shared-toolbar { display: none; } .shared-schedule-shell { padding: 0; background: white; } .shared-week-page { box-shadow: none; page-break-after: always; } }
 @media (max-width: 700px) { .shared-schedule-shell { padding: 12px; } .shared-toolbar { align-items: flex-start; } .shared-pages { height: calc(100dvh - 90px); max-height: calc(100dvh - 90px); } .shared-week-page { min-width: 760px; } }
 
