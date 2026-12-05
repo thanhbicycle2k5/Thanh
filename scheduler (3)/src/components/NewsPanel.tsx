@@ -2,9 +2,7 @@ import * as React from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { enUS, vi } from 'date-fns/locale';
 import { Newspaper } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { translations } from '../lib/i18n';
 import type { Language } from '../types';
@@ -37,8 +35,7 @@ function isNewsArticle(value: unknown): value is NewsArticle {
     && (typeof article.thumbnail === 'string' || article.thumbnail === null);
 }
 
-export function NewsPanel({ language }: { language: Language }) {
-  const [isOpen, setIsOpen] = React.useState(false);
+export function NewsPanel({ language, hidden = false }: { language: Language; hidden?: boolean }) {
   const [category, setCategory] = React.useState<NewsCategory>('domestic');
   const [articles, setArticles] = React.useState<NewsArticle[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
@@ -90,118 +87,104 @@ export function NewsPanel({ language }: { language: Language }) {
   }, [loadNews]);
 
   const visibleArticles = articles.filter((article) => article.category === category);
+  if (hidden) return null;
 
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="h-9 w-9 shrink-0"
-        onClick={() => setIsOpen(true)}
-        title={t('news')}
-        aria-label={t('news')}
-      >
-        <Newspaper className="h-4 w-4" />
-      </Button>
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        {isOpen && (
-          <DialogContent
-            allowTouchScroll
-            className="flex h-[min(82vh,48rem)] max-h-[calc(100dvh-2rem)] min-h-0 max-w-2xl flex-col gap-4 overflow-hidden bg-card dark:bg-card"
-          >
-            <DialogHeader className="shrink-0 pr-10">
-              <DialogTitle className="flex items-center gap-2">
-                <Newspaper className="h-5 w-5 text-[#107C41]" />
-                {t('news')}
-              </DialogTitle>
-            </DialogHeader>
-            <Tabs
-              value={category}
-              onValueChange={(value) => {
-                if (value === 'domestic' || value === 'international') setCategory(value);
-              }}
-              className="min-h-0 flex-1 gap-3"
+    <section
+      aria-label={t('news')}
+      className="pointer-events-auto absolute right-full top-0 mr-3 w-[min(26rem,calc(100vw-5rem))]"
+    >
+      <div className="flex max-h-[min(70vh,40rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-3 text-card-foreground shadow-2xl backdrop-blur-md">
+        <div className="mb-2 flex shrink-0 items-center gap-2">
+          <Newspaper className="h-4 w-4 text-[#107C41]" />
+          <h2 className="text-sm font-bold">{t('news')}</h2>
+        </div>
+        <Tabs
+          value={category}
+          onValueChange={(value) => {
+            if (value === 'domestic' || value === 'international') setCategory(value);
+          }}
+          className="min-h-0 gap-2"
+        >
+          <TabsList className="grid w-full shrink-0 grid-cols-2">
+            <TabsTrigger value="domestic">{t('domesticNews')}</TabsTrigger>
+            <TabsTrigger value="international">{t('internationalNews')}</TabsTrigger>
+          </TabsList>
+          {(['domestic', 'international'] as const).map((tabCategory) => (
+            <TabsContent
+              key={tabCategory}
+              value={tabCategory}
+              className="max-h-[min(56vh,32rem)] space-y-2 overflow-y-auto overscroll-contain pr-1"
             >
-              <div className="shrink-0">
-                <TabsList className="grid w-full grid-cols-2">
-                  <TabsTrigger value="domestic">{t('domesticNews')}</TabsTrigger>
-                  <TabsTrigger value="international">{t('internationalNews')}</TabsTrigger>
-                </TabsList>
-              </div>
-              {(['domestic', 'international'] as const).map((tabCategory) => (
-                <TabsContent
-                  key={tabCategory}
-                  value={tabCategory}
-                  className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1"
+              {error && (
+                <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                  {t('newsLoadError')}
+                </p>
+              )}
+              {hasPartialError && (
+                <p role="status" className="rounded-lg border border-yellow-500/30 bg-yellow-500/5 px-3 py-2 text-xs text-muted-foreground">
+                  {t('newsPartialLoadError')}
+                </p>
+              )}
+              {isLoading && articles.length === 0 ? (
+                <p className="py-5 text-center text-xs text-muted-foreground">{t('loadingNews')}</p>
+              ) : visibleArticles.length === 0 ? (
+                <p className="py-5 text-center text-xs text-muted-foreground">{t('noNews')}</p>
+              ) : visibleArticles.slice(0, 6).map((article) => (
+                <a
+                  key={article.id}
+                  href={article.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {error && (
-                    <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-                      {t('newsLoadError')}
-                    </p>
-                  )}
-                  {hasPartialError && (
-                    <p role="status" className="rounded-lg border border-yellow-500/30 bg-yellow-500/5 px-3 py-2 text-sm text-muted-foreground">
-                      {t('newsPartialLoadError')}
-                    </p>
-                  )}
-                  {isLoading && articles.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-muted-foreground">{t('loadingNews')}</p>
-                  ) : visibleArticles.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-muted-foreground">{t('noNews')}</p>
-                  ) : visibleArticles.map((article) => (
-                    <a
-                      key={article.id}
-                      href={article.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Card
-                        size="sm"
-                        className="flex-row gap-0 border-border/80 py-0 transition-colors hover:bg-muted/40"
-                      >
-                        {article.thumbnail && (
-                          <img
-                            src={article.thumbnail}
-                            alt=""
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="h-24 w-28 shrink-0 self-stretch object-cover"
-                            onError={(event) => {
-                              event.currentTarget.style.display = 'none';
-                            }}
-                          />
-                        )}
-                        <CardContent className="min-w-0 flex-1 space-y-1.5 py-3">
-                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                            <span className="font-semibold text-[#107C41]">{article.source}</span>
-                            <span aria-hidden="true">·</span>
-                            <time dateTime={article.pubDate ?? undefined}>
-                              {article.pubDate
-                                ? formatDistanceToNow(new Date(article.pubDate), {
-                                  addSuffix: true,
-                                  locale: language === 'vi' ? vi : enUS,
-                                })
-                                : '—'}
-                            </time>
-                          </div>
-                          <CardTitle className="line-clamp-2 text-sm font-semibold leading-snug">
-                            {article.title}
-                          </CardTitle>
-                          {article.summary && (
-                            <p className="line-clamp-2 text-xs text-muted-foreground">{article.summary}</p>
-                          )}
-                        </CardContent>
-                      </Card>
-                    </a>
-                  ))}
-                </TabsContent>
+                  <Card
+                    size="sm"
+                    className="flex-row gap-0 border-border/80 py-0 transition-colors hover:bg-muted/40"
+                  >
+                    {article.thumbnail && (
+                      <img
+                        src={article.thumbnail}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="h-16 w-20 shrink-0 self-stretch object-cover"
+                        onError={(event) => {
+                          event.currentTarget.style.display = 'none';
+                        }}
+                      />
+                    )}
+                    <CardContent className="min-w-0 flex-1 space-y-1 py-2.5">
+                      <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                        <span className="font-semibold text-[#107C41]">{article.source}</span>
+                        <span aria-hidden="true">·</span>
+                        <time dateTime={article.pubDate ?? undefined}>
+                          {article.pubDate
+                            ? formatDistanceToNow(new Date(article.pubDate), {
+                              addSuffix: true,
+                              locale: language === 'vi' ? vi : enUS,
+                            })
+                            : '—'}
+                        </time>
+                      </div>
+                      <CardTitle className="line-clamp-2 text-xs font-semibold leading-snug">
+                        {article.title}
+                      </CardTitle>
+                      {article.summary && (
+                        <p className="line-clamp-2 text-[11px] text-muted-foreground">{article.summary}</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                </a>
               ))}
-            </Tabs>
-          </DialogContent>
-        )}
-      </Dialog>
-    </>
+            </TabsContent>
+          ))}
+        </Tabs>
+      </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-1.5 top-5 h-3 w-3 rotate-45 border-r border-t border-border bg-card"
+      />
+    </section>
   );
 }

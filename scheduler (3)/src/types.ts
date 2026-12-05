@@ -89,6 +89,7 @@ export interface AppSettings {
   backgroundConfig?: BackgroundConfig;
   boardOpacity?: number;
   catEnabled?: boolean;
+  catNewsEnabled?: boolean;
   gymRestEnabled?: boolean;
   gymRestDurationSeconds?: number;
   gymRestSoundEnabled?: boolean;

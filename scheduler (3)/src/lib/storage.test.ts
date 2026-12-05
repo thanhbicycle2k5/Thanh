@@ -9,6 +9,12 @@ test('none is a valid notification sound setting', () => {
   assert.equal(normalizeSettings({ notificationSound: 'none' }).notificationSound, 'none');
 });
 
+test('cat news bulletin is enabled by default and persists explicit choices', () => {
+  assert.equal(normalizeSettings({}).catNewsEnabled, true);
+  assert.equal(normalizeSettings({ catNewsEnabled: false }).catNewsEnabled, false);
+  assert.equal(normalizeSettings({ catNewsEnabled: true }).catNewsEnabled, true);
+});
+
 test('selected Local AI model is persisted and invalid models use the default', () => {
   assert.equal(normalizeSettings({ localAIModel: 'qwen3:1.7b' }).localAIModel, 'qwen3:1.7b');
   assert.equal(normalizeSettings({ localAIModel: 'unknown' }).localAIModel, 'qwen3:4b');

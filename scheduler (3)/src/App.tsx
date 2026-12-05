@@ -94,6 +94,7 @@ import { ClockTimerTab } from './components/ClockTimerTab';
 import { SchedulyChat } from './components/SchedulyChat';
 import { NewsPanel } from './components/NewsPanel';
 import { getRandomCatQuote } from './data/catQuotes';
+import { getRandomNewsIntroduction, getRandomNewsResumption } from './data/newsDialogues';
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
 import { getLeaderboardPeriodStarting, getLeaderboardScore, LEADERBOARD_PERIODS, LeaderboardPeriod, rankLeaderboardEntries, LeaderboardEntry } from './lib/leaderboard';
@@ -609,11 +610,13 @@ function PlannerApp() {
   const [showCelebration, setShowCelebration] = React.useState(0);
   const [streakSplash, setStreakSplash] = React.useState(false);
   const [catMoodOverride, setCatMoodOverride] = React.useState<CatMood | null>(null);
-  const [speechBubble, setSpeechBubble] = React.useState<{ id: string; text: string; status: SchedulyStatus } | null>(null);
-  const speechBubbleTimeoutRef = React.useRef<number | null>(null);
+  const [speechBubble, setSpeechBubble] = React.useState<{ id: string; text: string; status: SchedulyStatus; resumeNews: boolean } | null>(null);
   const catClickTimeoutRef = React.useRef<number | null>(null);
   const lastPomodoroMusicTrackRef = React.useRef<string | null>(null);
   const lastCatQuoteIdRef = React.useRef<number | undefined>(undefined);
+  const lastNewsIntroductionIdRef = React.useRef<number | undefined>(undefined);
+  const lastNewsResumptionIdRef = React.useRef<number | undefined>(undefined);
+  const hasAnnouncedNewsRef = React.useRef(false);
   const [catPosition, setCatPosition] = React.useState<{ left: number; top: number } | null>(null);
   const [isSchedulyChatOpen, setIsSchedulyChatOpen] = React.useState(false);
   const [localAIStatus, setLocalAIStatus] = React.useState<'LOCAL_AI_AVAILABLE' | 'LOCAL_AI_MODEL_NOT_INSTALLED' | 'LOCAL_AI_UNAVAILABLE' | 'CHECKING'>('CHECKING');
@@ -699,7 +702,14 @@ function PlannerApp() {
 
         if (pomodoroMode === 'work') {
           setCatMoodOverride('celebrating');
-          setSpeechBubble({ id: `pomodoro-encouragement-${Date.now()}`, text: getRandomPomodoroEncouragementMessage(settingsRef.current.displayName), status: 'complete' });
+          if (settingsRef.current.catEnabled !== false) {
+            setSpeechBubble({
+              id: `pomodoro-encouragement-${Date.now()}`,
+              text: getRandomPomodoroEncouragementMessage(settingsRef.current.displayName),
+              status: 'complete',
+              resumeNews: settingsRef.current.catNewsEnabled !== false,
+            });
+          }
           window.setTimeout(() => setCatMoodOverride(null), 2500);
         }
 
@@ -1682,10 +1692,6 @@ function PlannerApp() {
     setStreakSplash(false);
     setCatMoodOverride(null);
     setSpeechBubble(null);
-    if (speechBubbleTimeoutRef.current !== null) {
-      window.clearTimeout(speechBubbleTimeoutRef.current);
-      speechBubbleTimeoutRef.current = null;
-    }
     setCatPosition(null);
     setPlaylistTracks(PRESET_TRACKS);
     setSelectedMusicId(null);
@@ -2094,29 +2100,75 @@ function PlannerApp() {
     firedNotificationIdsRef.current = new Set(storage.getFiredNotificationIds(user?.uid));
   }, [user]);
 
-  const showSpeechBubbleText = React.useCallback((status: SchedulyStatus, taskName?: string, id?: string) => {
-    if (speechBubbleTimeoutRef.current !== null) {
-      window.clearTimeout(speechBubbleTimeoutRef.current);
-    }
-
-    const text = getSchedulyMessage(status, taskName, settingsRef.current.displayName);
-    setSpeechBubble({ id: id ?? crypto.randomUUID(), text, status });
-    speechBubbleTimeoutRef.current = window.setTimeout(() => {
-      setSpeechBubble(null);
-      speechBubbleTimeoutRef.current = null;
-    }, 5000);
+  const showCatSpeechBubble = React.useCallback((
+    text: string,
+    status: SchedulyStatus = 'complete',
+    id: string = crypto.randomUUID(),
+    resumeNews = true,
+  ) => {
+    if (settingsRef.current.catEnabled === false) return;
+    setSpeechBubble({
+      id,
+      text,
+      status,
+      resumeNews: resumeNews
+        && settingsRef.current.catNewsEnabled !== false,
+    });
   }, []);
+
+  const showSpeechBubbleText = React.useCallback((status: SchedulyStatus, taskName?: string, id?: string) => {
+    const text = getSchedulyMessage(status, taskName, settingsRef.current.displayName);
+    showCatSpeechBubble(text, status, id);
+  }, [showCatSpeechBubble]);
 
   const showStreakSpeechBubble = React.useCallback((text: string) => {
-    if (speechBubbleTimeoutRef.current !== null) {
-      window.clearTimeout(speechBubbleTimeoutRef.current);
+    showCatSpeechBubble(text, 'complete', `streak-${Date.now()}`);
+  }, [showCatSpeechBubble]);
+
+  const showNewsIntroduction = React.useCallback(() => {
+    const dialogue = getRandomNewsIntroduction(lastNewsIntroductionIdRef.current);
+    lastNewsIntroductionIdRef.current = dialogue.id;
+    showCatSpeechBubble(dialogue.text, 'complete', `news-introduction-${Date.now()}`, false);
+  }, [showCatSpeechBubble]);
+
+  React.useEffect(() => {
+    if (settingsState.catEnabled === false) setSpeechBubble(null);
+  }, [settingsState.catEnabled]);
+
+  React.useEffect(() => {
+    const newsEnabled = settingsState.catEnabled !== false && settingsState.catNewsEnabled !== false;
+    if (!newsEnabled) {
+      hasAnnouncedNewsRef.current = false;
+      return;
     }
-    setSpeechBubble({ id: `streak-${Date.now()}`, text, status: 'complete' });
-    speechBubbleTimeoutRef.current = window.setTimeout(() => {
-      setSpeechBubble(null);
-      speechBubbleTimeoutRef.current = null;
-    }, 5000);
-  }, []);
+    if (hasAnnouncedNewsRef.current) return;
+
+    hasAnnouncedNewsRef.current = true;
+    if (speechBubble) {
+      setSpeechBubble((current) => current ? { ...current, resumeNews: true } : current);
+      return;
+    }
+    showNewsIntroduction();
+  }, [settingsState.catEnabled, settingsState.catNewsEnabled, showNewsIntroduction, speechBubble]);
+
+  const handleSpeechBubbleClose = React.useCallback(() => {
+    if (
+      speechBubble?.resumeNews
+      && settingsRef.current.catEnabled !== false
+      && settingsRef.current.catNewsEnabled !== false
+    ) {
+      const dialogue = getRandomNewsResumption(lastNewsResumptionIdRef.current);
+      lastNewsResumptionIdRef.current = dialogue.id;
+      setSpeechBubble({
+        id: `news-resumption-${Date.now()}`,
+        text: dialogue.text,
+        status: 'complete',
+        resumeNews: false,
+      });
+      return;
+    }
+    setSpeechBubble(null);
+  }, [speechBubble]);
 
   const handleCatClick = React.useCallback(() => {
     if (catClickTimeoutRef.current !== null) {
@@ -2131,14 +2183,10 @@ function PlannerApp() {
       window.setTimeout(() => setCatMoodOverride(null), 3000);
       const quote = getRandomCatQuote(lastCatQuoteIdRef.current);
       lastCatQuoteIdRef.current = quote.id;
-      if (speechBubbleTimeoutRef.current !== null) {
-        window.clearTimeout(speechBubbleTimeoutRef.current);
-        speechBubbleTimeoutRef.current = null;
-      }
-      setSpeechBubble({ id: `cat-quote-${quote.id}-${Date.now()}`, text: quote.text, status: 'complete' });
+      showCatSpeechBubble(quote.text, 'complete', `cat-quote-${quote.id}-${Date.now()}`);
       catClickTimeoutRef.current = null;
     }, 240);
-  }, [settingsState.catEnabled]);
+  }, [settingsState.catEnabled, showCatSpeechBubble]);
 
   const handleCatDoubleClick = React.useCallback(() => {
     if (catClickTimeoutRef.current !== null) {
@@ -3521,7 +3569,6 @@ function PlannerApp() {
              >
                <Search className={cn("w-4 h-4 transition-colors", isSearchOpen && "text-blue-600")} />
              </Button>
-             <NewsPanel language={settingsState.language} />
              <Button
                variant="ghost"
                size="icon"
@@ -4325,13 +4372,17 @@ function PlannerApp() {
         {settingsState.catEnabled !== false && (
           <div className="fixed top-20 right-4 z-50 pointer-events-none">
             <div className="relative">
+              {settingsState.catNewsEnabled !== false && (
+                <NewsPanel language={settingsState.language} hidden={Boolean(speechBubble)} />
+              )}
               {speechBubble && (
                 <div className="absolute top-1/2 right-full mr-3 -translate-y-1/2">
                   <SpeechBubbleOverlay
+                    key={speechBubble.id}
                     text={speechBubble.text}
                     duration={5000}
                     className=""
-                    onClose={() => setSpeechBubble(null)}
+                    onClose={handleSpeechBubbleClose}
                   />
                 </div>
               )}
@@ -4749,6 +4800,16 @@ function PlannerApp() {
                         </div>
                         {settingsState.catEnabled !== false && (
                           <div className="space-y-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div>
+                                <p className="text-sm font-semibold text-foreground">{t('catNews')}</p>
+                                <p className="text-xs text-muted-foreground">{t('catNewsDescription')}</p>
+                              </div>
+                              <Switch
+                                checked={settingsState.catNewsEnabled !== false}
+                                onCheckedChange={(checked) => handleUpdateSettings({ catNewsEnabled: checked })}
+                              />
+                            </div>
                             <p className="text-sm font-semibold text-foreground">{t('catColor')}</p>
                             <p className="text-xs text-muted-foreground">{t('catColorDescription')}</p>
                             <div className="flex flex-wrap gap-2">

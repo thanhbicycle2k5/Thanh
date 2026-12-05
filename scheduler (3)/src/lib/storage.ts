@@ -15,6 +15,7 @@ export const defaultSettings: AppSettings = {
   startHour: 7,
   endHour: 22,
   boardOpacity: 1,
+  catNewsEnabled: true,
   catColor: 'yellow',
   gymRestEnabled: false,
   gymRestDurationSeconds: 60,
@@ -123,6 +124,7 @@ export const normalizeSettings = (raw: any): AppSettings => {
       ? Math.min(1, Math.max(0, obj.boardOpacity))
       : 1,
     catEnabled: typeof obj.catEnabled === 'boolean' ? obj.catEnabled : true,
+    catNewsEnabled: typeof obj.catNewsEnabled === 'boolean' ? obj.catNewsEnabled : defaultSettings.catNewsEnabled,
     gymRestEnabled: typeof obj.gymRestEnabled === 'boolean' ? obj.gymRestEnabled : defaultSettings.gymRestEnabled,
     gymRestDurationSeconds: typeof obj.gymRestDurationSeconds === 'number' && Number.isInteger(obj.gymRestDurationSeconds) ? obj.gymRestDurationSeconds : defaultSettings.gymRestDurationSeconds,
     gymRestSoundEnabled: typeof obj.gymRestSoundEnabled === 'boolean' ? obj.gymRestSoundEnabled : defaultSettings.gymRestSoundEnabled,
