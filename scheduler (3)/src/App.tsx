@@ -455,6 +455,7 @@ function PlannerApp() {
     weekMetasRef.current = weekMetas;
   }, [weekMetas]);
   const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
+  const [isSettingsCloseConfirmOpen, setIsSettingsCloseConfirmOpen] = React.useState(false);
   const [gymRestOpen, setGymRestOpen] = React.useState(false);
   const [gymRestRunning, setGymRestRunning] = React.useState(false);
   const [gymRestRemaining, setGymRestRemaining] = React.useState(60);
@@ -494,6 +495,10 @@ function PlannerApp() {
       backgroundConfig: settings.backgroundConfig,
       boardOpacity: settings.boardOpacity,
     };
+  });
+  const scheduleDraftBackgroundBaselineRef = React.useRef({
+    backgroundConfig: scheduleDraft.backgroundConfig,
+    boardOpacity: scheduleDraft.boardOpacity,
   });
   const [isAISettingsExpanded, setIsAISettingsExpanded] = React.useState(false);
   const [settingsError, setSettingsError] = React.useState<string | null>(null);
@@ -1042,20 +1047,47 @@ function PlannerApp() {
     };
   }, [activeUid, handleUpdateSettings, settingsState.alarms, settingsState.language]);
 
+  const hasUnsavedBackgroundChanges = React.useCallback(() => {
+    const baseline = scheduleDraftBackgroundBaselineRef.current;
+    const currentBackground = scheduleDraft.backgroundConfig;
+    const originalBackground = baseline.backgroundConfig;
+    return currentBackground?.type !== originalBackground?.type
+      || currentBackground?.value !== originalBackground?.value
+      || (currentBackground?.opacity ?? 1) !== (originalBackground?.opacity ?? 1)
+      || (scheduleDraft.boardOpacity ?? 1) !== (baseline.boardOpacity ?? 1);
+  }, [scheduleDraft.backgroundConfig, scheduleDraft.boardOpacity]);
+
+  const saveScheduleDraft = React.useCallback(() => {
+    scheduleDraftBackgroundBaselineRef.current = {
+      backgroundConfig: scheduleDraft.backgroundConfig,
+      boardOpacity: scheduleDraft.boardOpacity,
+    };
+    handleUpdateSettings(scheduleDraft);
+    toast.success(translations[settingsRef.current.language].settingsSaved);
+  }, [handleUpdateSettings, scheduleDraft]);
+
   const handleSettingsOpenChange = React.useCallback((open: boolean) => {
     if (open) {
       const current = settingsRef.current;
-      setScheduleDraft({
+      const nextDraft = {
         startHour: current.startHour,
         endHour: current.endHour,
         showLunarCalendar: current.showLunarCalendar,
         weekTransitionEffect: current.weekTransitionEffect,
         backgroundConfig: current.backgroundConfig,
         boardOpacity: current.boardOpacity,
-      });
+      };
+      scheduleDraftBackgroundBaselineRef.current = {
+        backgroundConfig: nextDraft.backgroundConfig,
+        boardOpacity: nextDraft.boardOpacity,
+      };
+      setScheduleDraft(nextDraft);
+    } else if (hasUnsavedBackgroundChanges()) {
+      setIsSettingsCloseConfirmOpen(true);
+      return;
     }
     setIsSettingsOpen(open);
-  }, []);
+  }, [hasUnsavedBackgroundChanges]);
 
   const [playlistTracks, setPlaylistTracks] = React.useState<MusicTrack[]>(PRESET_TRACKS);
   const [selectedMusicId, setSelectedMusicId] = React.useState<string | null>(null);
@@ -4916,10 +4948,7 @@ function PlannerApp() {
                       <div className="flex justify-end">
                         <Button
                           className="min-w-28 bg-[#107C41] text-white hover:bg-[#0d6435]"
-                          onClick={() => {
-                            handleUpdateSettings(scheduleDraft);
-                            toast.success(t('settingsSaved'));
-                          }}
+                          onClick={saveScheduleDraft}
                         >
                           {t('save')}
                         </Button>
@@ -5080,6 +5109,51 @@ function PlannerApp() {
               </div>
             </SettingsErrorBoundary>
         </DialogContent>}
+      </Dialog>
+
+      <Dialog
+        open={isSettingsCloseConfirmOpen}
+        onOpenChange={(open) => {
+          if (!open) setIsSettingsCloseConfirmOpen(false);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('unsavedBackgroundTitle')}</DialogTitle>
+            <DialogDescription>{t('unsavedBackgroundDescription')}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => {
+                setIsSettingsCloseConfirmOpen(false);
+                setIsSettingsOpen(false);
+              }}
+            >
+              {t('discardChanges')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsSettingsCloseConfirmOpen(false)}
+            >
+              {t('continueEditing')}
+            </Button>
+            <Button
+              type="button"
+              className="bg-[#107C41] text-white hover:bg-[#0d6435]"
+              onClick={() => {
+                saveScheduleDraft();
+                setIsSettingsCloseConfirmOpen(false);
+                setIsSettingsOpen(false);
+              }}
+            >
+              {t('saveAndClose')}
+            </Button>
+          </div>
+        </DialogContent>
       </Dialog>
 
       <Dialog open={isDisplayNameSaveConfirmOpen} onOpenChange={setIsDisplayNameSaveConfirmOpen}>
