@@ -224,8 +224,8 @@ export function getShareIdFromLocation(location: Pick<Location, 'pathname' | 'se
 
 function HealthTipPanel({ theme, isSettingsOpen, t, lang, onActivate }: { theme: Theme; isSettingsOpen: boolean; t: (k: TranslationKey) => string; lang: Language; onActivate?: (m: CatMood) => void }) {
   const [open, setOpen] = React.useState(false);
-  const [tip, setTip] = React.useState('');
-  const [allTips, setAllTips] = React.useState<string[]>([]);
+  const [tip, setTip] = React.useState<ReturnType<typeof healthTipsManager.getAllTips>[number] | null>(null);
+  const [allTips, setAllTips] = React.useState<ReturnType<typeof healthTipsManager.getAllTips>>([]);
 
   React.useEffect(() => {
     setAllTips(healthTipsManager.getAllTips(lang));
@@ -295,7 +295,18 @@ function HealthTipPanel({ theme, isSettingsOpen, t, lang, onActivate }: { theme:
                    <X className="w-3.5 h-3.5 cursor-pointer hover:text-red-500 transition-colors" onClick={() => setOpen(false)} />
                 </div>
                 <div className="p-4 space-y-3">
-                   <p className="text-xs leading-relaxed opacity-90">{tip}</p>
+                   <p className="text-xs leading-relaxed opacity-90">{tip?.[lang] ?? ''}</p>
+                   {tip?.sourceUrl && (
+                     <a
+                       href={tip.sourceUrl}
+                       target="_blank"
+                       rel="noreferrer"
+                       className="block text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                     >
+                       {t('healthSource')}: {tip.source}
+                     </a>
+                   )}
+                   <p className="text-[10px] text-muted-foreground">{t('healthTipDisclaimer')}</p>
                    <Button variant="secondary" size="xs" onClick={pickTip} className="w-full text-[10px] h-7">
                      {t('nextTip')}
                    </Button>
