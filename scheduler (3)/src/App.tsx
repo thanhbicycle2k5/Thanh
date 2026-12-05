@@ -378,7 +378,7 @@ const Logo = ({ className, onClick }: { className?: string; onClick?: () => void
   <button
     type="button"
     onClick={onClick}
-    className={cn('inline-flex shrink-0 overflow-hidden border-2 border-white bg-white transition-transform hover:scale-[1.02] active:scale-95 cursor-pointer', className)}
+    className={cn('subtle-hover-border inline-flex shrink-0 overflow-hidden border-2 border-transparent bg-white transition-transform hover:scale-[1.02] active:scale-95 cursor-pointer', className)}
     aria-label="Task2Goal logo"
   >
     <img
@@ -3478,7 +3478,7 @@ function PlannerApp() {
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 shrink-0 gap-1 px-1 text-xs"
+              className="subtle-hover-border h-7 shrink-0 gap-1 px-1 text-xs"
               aria-label={`${t('streakLabel')}: ${streakStats.current} ${t('streakDays')}`}
               title={`${t('streakLabel')}: ${streakStats.current} ${t('streakDays')}`}
               onClick={() => {
@@ -3597,7 +3597,7 @@ function PlannerApp() {
              <Button
                variant="ghost"
                size="icon"
-               className="h-9 w-9 shrink-0"
+               className="subtle-hover-border h-9 w-9 shrink-0"
                onClick={() => { void handleToggleNotifications(!settingsState.notificationsEnabled); }}
                title={settingsState.notificationsEnabled ? 'Tắt nhắc nhở thông minh' : 'Bật nhắc nhở thông minh'}
                aria-label={settingsState.notificationsEnabled ? 'Disable smart reminders' : 'Enable smart reminders'}
@@ -3607,7 +3607,7 @@ function PlannerApp() {
              <Button
                variant="ghost"
                size="icon"
-               className={cn("h-9 w-9 shrink-0", isSearchOpen && "text-blue-600")}
+               className={cn("subtle-hover-border h-9 w-9 shrink-0", isSearchOpen && "text-blue-600")}
                onClick={() => setIsSearchOpen(true)}
                title={t('searchTasks')}
                aria-label={t('searchTasks')}
@@ -3617,7 +3617,7 @@ function PlannerApp() {
              <Button
                variant="ghost"
                size="icon"
-               className={cn("h-9 w-9 shrink-0", isQuizOpen && "text-emerald-600")}
+               className={cn("subtle-hover-border h-9 w-9 shrink-0", isQuizOpen && "text-emerald-600")}
                onClick={() => setIsQuizOpen(true)}
                title={settingsState.language === 'vi' ? 'Đố vui thế giới' : 'World quiz'}
                aria-label={settingsState.language === 'vi' ? 'Mở trò chơi đố vui' : 'Open world quiz'}
@@ -3626,7 +3626,7 @@ function PlannerApp() {
              </Button>
              <Popover open={isMusicPopoverOpen} onOpenChange={setIsMusicPopoverOpen}>
                <PopoverTrigger asChild>
-                 <Button variant="ghost" size="icon" className={cn("h-9 w-9 shrink-0", (isMusicPopoverOpen || (pomodoroRunning && isMusicPlaying)) && "text-red-500")} title={t('music')} aria-label={t('music')}>
+                 <Button variant="ghost" size="icon" className={cn("subtle-hover-border h-9 w-9 shrink-0", (isMusicPopoverOpen || (pomodoroRunning && isMusicPlaying)) && "text-red-500")} title={t('music')} aria-label={t('music')}>
                     <Music className={cn("w-4 h-4 transition-all", (isMusicPopoverOpen || (pomodoroRunning && isMusicPlaying)) && "text-red-500", isMusicPlaying && "animate-spin-slow")} />
                  </Button>
                </PopoverTrigger>
@@ -3729,7 +3729,7 @@ function PlannerApp() {
                </PopoverContent>
              </Popover>
 
-             <Button variant="ghost" size="icon" className={cn("h-9 w-9 shrink-0", gymRestOpen && "text-[#FF6B00]")} onClick={() => {
+             <Button variant="ghost" size="icon" className={cn("subtle-hover-border h-9 w-9 shrink-0", gymRestOpen && "text-[#FF6B00]")} onClick={() => {
                 // Toggle gym panel: second press closes it
                 if (gymRestOpen) {
                   setGymRestOpen(false);
@@ -3746,7 +3746,7 @@ function PlannerApp() {
               }}>
                 <Dumbbell className={cn("w-4 h-4 transition-colors", gymRestOpen && "text-[#FF6B00]")} />
              </Button>
-             <Button variant="ghost" size="icon" className={cn("h-9 w-9 shrink-0", isSettingsOpen && "text-yellow-500")} onClick={() => {
+             <Button variant="ghost" size="icon" className={cn("subtle-hover-border h-9 w-9 shrink-0", isSettingsOpen && "text-yellow-500")} onClick={() => {
                 handleSettingsOpenChange(true);
               }}>
                 <Settings className={cn("w-4 h-4 transition-colors", isSettingsOpen && "text-yellow-500")} />

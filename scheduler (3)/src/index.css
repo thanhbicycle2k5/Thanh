@@ -118,6 +118,32 @@
     border-color: #000;
 }
 
+:root:not(.dark) .subtle-hover-border {
+    border-color: transparent;
+}
+
+@media (hover: hover) {
+    :root:not(.dark) .subtle-hover-border:hover {
+        border-color: #000;
+    }
+
+    .dark .subtle-hover-border:hover {
+        border-color: var(--border);
+    }
+}
+
+:root:not(.dark) .subtle-hover-border:focus-visible {
+    border-color: #000;
+}
+
+.dark .subtle-hover-border {
+    border-color: transparent;
+}
+
+.dark .subtle-hover-border:focus-visible {
+    border-color: var(--border);
+}
+
 .dark {
     --background: #0f172a;
     --foreground: oklch(0.985 0 0);
