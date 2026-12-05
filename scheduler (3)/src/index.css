@@ -34,6 +34,20 @@
   border-color: #000 !important;
   border-width: 2px;
 }
+.schedule-grid[data-theme="light"] th:not(:first-child),
+.schedule-grid[data-theme="light"] td[data-schedule-cell="true"] {
+  position: relative;
+}
+.schedule-grid[data-theme="light"] th:not(:first-child)::after,
+.schedule-grid[data-theme="light"] td[data-schedule-cell="true"]::after {
+  position: absolute;
+  inset-block: 0;
+  right: -1px;
+  width: 2px;
+  background-color: #000;
+  content: "";
+  pointer-events: none;
+}
 @media print { .shared-toolbar { display: none; } .shared-schedule-shell { padding: 0; background: white; } .shared-week-page { box-shadow: none; page-break-after: always; } }
 @media (max-width: 700px) { .shared-schedule-shell { padding: 12px; } .shared-toolbar { align-items: flex-start; } .shared-pages { height: calc(100dvh - 90px); max-height: calc(100dvh - 90px); } .shared-week-page { min-width: 760px; } }
 
