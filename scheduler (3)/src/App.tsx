@@ -4089,12 +4089,12 @@ function PlannerApp() {
                         </div>
                     
                     <div className={cn(
-                      "text-center py-6 rounded-2xl transition-colors duration-500",
+                      "flex min-h-[12rem] flex-col justify-center rounded-2xl py-6 text-center transition-colors duration-500",
                       pomodoroMode === 'work'
                         ? "bg-red-500/10 text-red-600 dark:text-red-400" 
                         : "bg-teal-500/10 text-teal-600 dark:text-teal-400"
                     )}>
-                      <div className="text-5xl font-black font-mono tracking-tighter">
+                      <div className="text-6xl font-black font-mono tracking-tighter sm:text-7xl">
                       <CountdownText
                         deadline={pomodoroDeadline}
                         running={pomodoroRunning}
