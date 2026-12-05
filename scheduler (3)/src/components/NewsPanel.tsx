@@ -4,6 +4,7 @@ import { enUS, vi } from 'date-fns/locale';
 import { ChevronRight, Newspaper } from 'lucide-react';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { translations } from '../lib/i18n';
+import { selectDiverseNews } from '../lib/news';
 import type { Language } from '../types';
 
 type NewsCategory = 'domestic' | 'international';
@@ -176,7 +177,7 @@ export function NewsPanel({
                 <p className="py-5 text-center text-xs text-muted-foreground">{t('loadingNews')}</p>
               ) : visibleArticles.length === 0 ? (
                 <p className="py-5 text-center text-xs text-muted-foreground">{t('noNews')}</p>
-              ) : visibleArticles.slice(0, 6).map((article) => (
+              ) : selectDiverseNews(visibleArticles, 6).map((article) => (
                 <a
                   key={article.id}
                   href={article.link}

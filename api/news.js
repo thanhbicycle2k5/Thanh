@@ -2,10 +2,12 @@ const crypto = require('node:crypto');
 const Parser = require('rss-parser');
 
 const FEEDS = [
-  { url: 'https://vnexpress.net/rss/tin-moi-nhat.rss', source: 'VnExpress', category: 'domestic' },
-  { url: 'https://tuoitre.vn/rss/tin-moi-nhat.rss', source: 'Tuổi Trẻ', category: 'domestic' },
-  { url: 'https://feeds.bbci.co.uk/news/world/rss.xml', source: 'BBC World', category: 'international' },
-  { url: 'https://techcrunch.com/feed/', source: 'TechCrunch', category: 'international' },
+  { url: 'https://vnexpress.net/rss/thoi-su.rss', source: 'VnExpress', category: 'domestic' },
+  { url: 'https://tuoitre.vn/thoi-su.rss', source: 'Tuổi Trẻ', category: 'domestic' },
+  { url: 'https://vtv.vn/rss/xa-hoi.rss', source: 'VTV', category: 'domestic' },
+  { url: 'https://vnexpress.net/rss/the-gioi.rss', source: 'VnExpress', category: 'international' },
+  { url: 'https://tuoitre.vn/the-gioi.rss', source: 'Tuổi Trẻ', category: 'international' },
+  { url: 'https://vtv.vn/rss/the-gioi.rss', source: 'VTV', category: 'international' },
 ];
 
 const parser = new Parser({

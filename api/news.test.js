@@ -35,7 +35,8 @@ test('aggregates and normalizes RSS items while retaining successful sources', a
   });
   global.fetch = async (url) => {
     if (String(url).includes('tuoitre.vn')) throw new Error('feed unavailable');
-    const articleUrl = `https://news.example/${new URL(String(url)).hostname}`;
+    const feedUrl = new URL(String(url));
+    const articleUrl = `https://news.example/${feedUrl.hostname}${feedUrl.pathname.replaceAll('/', '-')}`;
     return {
       ok: true,
       text: async () => sampleFeed.replace('https://news.example/article', articleUrl),
@@ -48,7 +49,7 @@ test('aggregates and normalizes RSS items while retaining successful sources', a
   assert.equal(response.statusCode, 200);
   assert.equal(response.headers['Cache-Control'], 'public, s-maxage=1800, stale-while-revalidate=300');
   assert.equal(response.headers['X-News-Partial-Failure'], 'true');
-  assert.equal(response.body.length, 3);
+  assert.equal(response.body.length, 4);
   assert.deepEqual(
     Object.keys(response.body[0]),
     ['id', 'title', 'summary', 'link', 'pubDate', 'source', 'category', 'thumbnail'],
@@ -57,6 +58,13 @@ test('aggregates and normalizes RSS items while retaining successful sources', a
   assert.equal(response.body[0].thumbnail, 'https://news.example/image.jpg');
   assert.ok(response.body.some((article) => article.category === 'domestic'));
   assert.ok(response.body.some((article) => article.category === 'international'));
+  assert.deepEqual(
+    response.body
+      .filter((article) => article.category === 'international')
+      .map((article) => article.source)
+      .sort(),
+    ['VTV', 'VnExpress'],
+  );
 });
 
 test('rejects unsupported methods without fetching feeds', async () => {
