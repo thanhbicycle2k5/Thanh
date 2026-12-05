@@ -94,7 +94,7 @@ export function NewsPanel({ language, hidden = false }: { language: Language; hi
       aria-label={t('news')}
       className="pointer-events-auto absolute right-full top-0 mr-3 w-[min(26rem,calc(100vw-5rem))]"
     >
-      <div className="flex max-h-[min(70vh,40rem)] flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-3 text-card-foreground shadow-2xl backdrop-blur-md">
+      <div className="flex max-h-[min(70vh,40rem)] min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-3 text-card-foreground shadow-2xl backdrop-blur-md">
         <div className="mb-2 flex shrink-0 items-center gap-2">
           <Newspaper className="h-4 w-4 text-[#107C41]" />
           <h2 className="text-sm font-bold">{t('news')}</h2>
@@ -104,7 +104,7 @@ export function NewsPanel({ language, hidden = false }: { language: Language; hi
           onValueChange={(value) => {
             if (value === 'domestic' || value === 'international') setCategory(value);
           }}
-          className="min-h-0 gap-0"
+          className="min-h-0 w-full min-w-0 gap-0"
         >
           <TabsList className="grid h-11 w-full shrink-0 grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/50 p-1">
             <TabsTrigger
@@ -124,7 +124,7 @@ export function NewsPanel({ language, hidden = false }: { language: Language; hi
             <TabsContent
               key={tabCategory}
               value={tabCategory}
-              className="max-h-[min(56vh,32rem)] flex-none space-y-2 overflow-y-auto overscroll-contain p-1 pr-1"
+              className="max-h-[min(56vh,32rem)] w-full min-w-0 flex-none space-y-2 overflow-x-hidden overflow-y-auto overscroll-contain p-1 pr-1"
             >
               {error && (
                 <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
@@ -146,11 +146,11 @@ export function NewsPanel({ language, hidden = false }: { language: Language; hi
                   href={article.link}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="block w-full min-w-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Card
                     size="sm"
-                    className="flex-row gap-0 border-border/80 py-0 transition-colors hover:bg-muted/40"
+                    className="w-full min-w-0 flex-row gap-0 border-border/80 py-0 transition-colors hover:bg-muted/40"
                   >
                     {article.thumbnail && (
                       <img
