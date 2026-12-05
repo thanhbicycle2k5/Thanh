@@ -104,17 +104,27 @@ export function NewsPanel({ language, hidden = false }: { language: Language; hi
           onValueChange={(value) => {
             if (value === 'domestic' || value === 'international') setCategory(value);
           }}
-          className="min-h-0 gap-2"
+          className="min-h-0 gap-0"
         >
-          <TabsList className="grid w-full shrink-0 grid-cols-2">
-            <TabsTrigger value="domestic">{t('domesticNews')}</TabsTrigger>
-            <TabsTrigger value="international">{t('internationalNews')}</TabsTrigger>
+          <TabsList className="grid h-11 w-full shrink-0 grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/50 p-1">
+            <TabsTrigger
+              value="domestic"
+              className="h-full rounded-t-lg rounded-b-none border border-transparent text-xs data-active:border-border data-active:border-b-card data-active:bg-card data-active:text-foreground data-active:shadow-none after:hidden"
+            >
+              {t('domesticNews')}
+            </TabsTrigger>
+            <TabsTrigger
+              value="international"
+              className="h-full rounded-t-lg rounded-b-none border border-transparent text-xs data-active:border-border data-active:border-b-card data-active:bg-card data-active:text-foreground data-active:shadow-none after:hidden"
+            >
+              {t('internationalNews')}
+            </TabsTrigger>
           </TabsList>
           {(['domestic', 'international'] as const).map((tabCategory) => (
             <TabsContent
               key={tabCategory}
               value={tabCategory}
-              className="max-h-[min(56vh,32rem)] space-y-2 overflow-y-auto overscroll-contain pr-1"
+              className="max-h-[min(56vh,32rem)] flex-none space-y-2 overflow-y-auto overscroll-contain p-1 pr-1"
             >
               {error && (
                 <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
