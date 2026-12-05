@@ -226,6 +226,7 @@ function HealthTipPanel({ theme, isSettingsOpen, t, lang, onActivate }: { theme:
   const [open, setOpen] = React.useState(false);
   const [tip, setTip] = React.useState<ReturnType<typeof healthTipsManager.getAllTips>[number] | null>(null);
   const [allTips, setAllTips] = React.useState<ReturnType<typeof healthTipsManager.getAllTips>>([]);
+  const [timerResetKey, setTimerResetKey] = React.useState(0);
 
   React.useEffect(() => {
     setAllTips(healthTipsManager.getAllTips(lang));
@@ -240,13 +241,25 @@ function HealthTipPanel({ theme, isSettingsOpen, t, lang, onActivate }: { theme:
   React.useEffect(() => {
     if (!open) return;
     pickTip();
-    const interval = setInterval(pickTip, 10000);
-    return () => clearInterval(interval);
   }, [open, pickTip]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const timeout = setTimeout(() => {
+      pickTip();
+      setTimerResetKey((key) => key + 1);
+    }, 10000);
+    return () => clearTimeout(timeout);
+  }, [open, pickTip, timerResetKey]);
 
   React.useEffect(() => {
     if (isSettingsOpen) setOpen(false);
   }, [isSettingsOpen]);
+
+  const handleNextTip = () => {
+    pickTip();
+    setTimerResetKey((key) => key + 1);
+  };
 
   return (
     <div className="relative inline-block pointer-events-auto">
@@ -285,29 +298,29 @@ function HealthTipPanel({ theme, isSettingsOpen, t, lang, onActivate }: { theme:
             style={{ touchAction: 'none' }}
             onPointerDown={(e) => e.stopPropagation()}
             className={cn(
-               "absolute z-40 w-[20rem] right-0 bottom-14 border shadow-2xl rounded-xl overflow-hidden cursor-move bg-card border-border"
+               "absolute z-40 w-[24rem] max-w-[calc(100vw-2rem)] right-0 bottom-14 border shadow-2xl rounded-xl overflow-hidden cursor-move bg-card border-border"
             )}
           >
             <Card className="border-0 shadow-none bg-transparent">
               <CardContent className="p-0">
-                <div className="flex items-center justify-between gap-2 px-3 py-2 bg-muted">
-                   <span className="text-[10px] font-bold uppercase tracking-wider">{t('healthTips')}</span>
-                   <X className="w-3.5 h-3.5 cursor-pointer hover:text-red-500 transition-colors" onClick={() => setOpen(false)} />
+                <div className="flex items-center justify-between gap-3 px-4 py-3 bg-muted">
+                   <span className="text-sm font-bold uppercase tracking-wider">{t('healthTips')}</span>
+                   <X className="w-4 h-4 shrink-0 cursor-pointer hover:text-red-500 transition-colors" onClick={() => setOpen(false)} />
                 </div>
-                <div className="p-4 space-y-3">
-                   <p className="text-xs leading-relaxed opacity-90">{tip?.[lang] ?? ''}</p>
+                <div className="p-5 space-y-4">
+                   <p className="text-sm leading-relaxed opacity-90">{tip?.[lang] ?? ''}</p>
                    {tip?.sourceUrl && (
                      <a
                        href={tip.sourceUrl}
                        target="_blank"
                        rel="noreferrer"
-                       className="block text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                       className="block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
                      >
                        {t('healthSource')}: {tip.source}
                      </a>
                    )}
-                   <p className="text-[10px] text-muted-foreground">{t('healthTipDisclaimer')}</p>
-                   <Button variant="secondary" size="xs" onClick={pickTip} className="w-full text-[10px] h-7">
+                   <p className="text-xs leading-relaxed text-muted-foreground">{t('healthTipDisclaimer')}</p>
+                   <Button variant="secondary" size="sm" onClick={handleNextTip} className="w-full text-sm h-9">
                      {t('nextTip')}
                    </Button>
                 </div>
