@@ -104,6 +104,39 @@ export const newsResumptions = [
   'Vậy mình tiếp tục bản tin và khám phá thêm nhé.\nLet’s continue the bulletin and discover a little more.',
 ] as const;
 
+export const newsReopenPrompts = [
+  'Muốn xem tiếp thì chạm vào biểu tượng bản tin cạnh mèo nhé.\nTap the news icon beside the cat whenever you want to continue.',
+  'Bản tin vẫn ở đây nè, nhấn biểu tượng nhỏ để mở lại nha.\nThe bulletin is still here—tap the little icon to reopen it.',
+  'Khi nào muốn cập nhật tiếp, bạn chỉ cần bấm vào cuốn báo cạnh mình.\nWhenever you want another update, tap the newspaper beside me.',
+  'Mèo đã cất bản tin gọn lại rồi. Chạm biểu tượng để xem tiếp nhé.\nThe cat tucked the bulletin away. Tap the icon to keep reading.',
+  'Muốn nghe thêm tin mới? Nhấn vào biểu tượng bản tin bên cạnh mèo nha.\nWant more news? Tap the bulletin icon beside the cat.',
+  'Bản tin đang nghỉ một chút thôi. Bạn có thể mở lại bằng biểu tượng cạnh mèo.\nThe bulletin is just taking a short break. Reopen it with the icon beside the cat.',
+  'Khi sẵn sàng xem tiếp, hãy chạm vào biểu tượng tờ báo nhỏ nhé.\nWhen you’re ready to continue, tap the little newspaper icon.',
+  'Mèo vẫn giữ chỗ cho bạn đó. Bấm biểu tượng bản tin để quay lại nha.\nI saved your place. Tap the bulletin icon to come back.',
+  'Cần xem thêm tin? Biểu tượng bản tin cạnh mèo luôn sẵn sàng.\nNeed more news? The bulletin icon beside the cat is always ready.',
+  'Bạn có thể quay lại bản tin bất cứ lúc nào bằng một lần chạm.\nYou can return to the bulletin anytime with a single tap.',
+  'Nhấn vào biểu tượng tờ báo cạnh mèo nếu bạn muốn đọc tiếp nhé.\nTap the newspaper beside the cat if you’d like to keep reading.',
+  'Mình tạm thu gọn bản tin rồi. Chạm biểu tượng để mở lại bất cứ lúc nào.\nI’ve tucked the bulletin away. Tap the icon to reopen it anytime.',
+  'Tin mới vẫn đợi bạn khám phá. Chỉ cần nhấn vào biểu tượng bên cạnh mèo.\nFresh stories are waiting. Just tap the icon beside the cat.',
+  'Muốn xem phần còn lại, bạn nhấn vào chiếc nút bản tin nhỏ nhé.\nTap the little bulletin button whenever you want to see the rest.',
+  'Bản tin chưa đi đâu cả đâu. Mở lại bằng biểu tượng cạnh mèo nha.\nThe bulletin hasn’t gone anywhere. Reopen it with the icon beside the cat.',
+  'Khi muốn tiếp tục hành trình tin tức, bạn biết chỗ tìm mình rồi đó.\nWhenever you want to continue the news journey, you know where to find me.',
+  'Chạm vào biểu tượng tờ báo nhỏ, mèo sẽ mở bản tin lại cho bạn.\nTap the little newspaper icon and I’ll bring the bulletin back.',
+  'Bạn cứ tập trung trước nhé; muốn xem tin thì nhấn biểu tượng cạnh mèo.\nFocus for now; tap the icon beside the cat when you want the news.',
+  'Mèo đang chờ bạn quay lại bản tin. Một chạm vào biểu tượng là được nha.\nI’ll be here when you’re ready. One tap on the icon brings the news back.',
+  'Nhấn vào biểu tượng bản tin để cùng mình xem tiếp những câu chuyện mới.\nTap the bulletin icon to continue exploring new stories with me.',
+  'Đã thu gọn thôi chứ chưa đóng hẳn đâu. Chạm biểu tượng để xem tiếp nhé.\nIt’s only tucked away, not gone. Tap the icon to continue.',
+  'Muốn cập nhật thêm lúc nào cũng được, biểu tượng bản tin nằm cạnh mèo đó.\nYou can catch up anytime—the bulletin icon is beside the cat.',
+  'Khi muốn nghe mèo kể tiếp, hãy nhấn vào chiếc biểu tượng tờ báo nhé.\nTap the newspaper icon when you want me to continue the story.',
+  'Bản tin nghỉ tại đây nhé. Bạn có thể gọi lại bằng nút nhỏ bên cạnh mèo.\nThe bulletin will pause here. Bring it back with the little button beside the cat.',
+  'Nhớ nhé, một lần chạm vào biểu tượng là bản tin sẽ trở lại.\nRemember, one tap on the icon brings the bulletin back.',
+  'Mình tạm dừng ở đây nha. Khi muốn xem tiếp, bấm biểu tượng bản tin nhé.\nLet’s pause here. Tap the bulletin icon whenever you want to continue.',
+  'Còn nhiều câu chuyện thú vị lắm. Chạm biểu tượng cạnh mèo để xem tiếp nha.\nThere are more stories to discover. Tap the icon beside the cat to continue.',
+  'Bạn muốn quay lại bản tin thì cứ nhấn vào biểu tượng tờ báo nhỏ nhé.\nJust tap the little newspaper icon whenever you want to return.',
+  'Mèo không đi đâu cả; bản tin cũng vậy. Chạm biểu tượng để mở lại nha.\nI’m still here, and so is the bulletin. Tap the icon to reopen it.',
+  'Lúc nào muốn xem tin trong nước hay quốc tế, nhấn biểu tượng cạnh mèo nhé.\nTap the icon beside the cat whenever you want local or global news.',
+] as const;
+
 function pickDialogue(lines: readonly string[], lastId?: number) {
   let id = Math.floor(Math.random() * lines.length);
   if (lines.length > 1 && id === lastId) id = (id + 1) % lines.length;
@@ -116,4 +149,8 @@ export function getRandomNewsIntroduction(lastId?: number) {
 
 export function getRandomNewsResumption(lastId?: number) {
   return pickDialogue(newsResumptions, lastId);
+}
+
+export function getRandomNewsReopenPrompt(lastId?: number) {
+  return pickDialogue(newsReopenPrompts, lastId);
 }

@@ -94,7 +94,7 @@ import { ClockTimerTab } from './components/ClockTimerTab';
 import { SchedulyChat } from './components/SchedulyChat';
 import { NewsPanel } from './components/NewsPanel';
 import { getRandomCatQuote } from './data/catQuotes';
-import { getRandomNewsIntroduction, getRandomNewsResumption } from './data/newsDialogues';
+import { getRandomNewsIntroduction, getRandomNewsReopenPrompt, getRandomNewsResumption } from './data/newsDialogues';
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
 import { getLeaderboardPeriodStarting, getLeaderboardScore, LEADERBOARD_PERIODS, LeaderboardPeriod, rankLeaderboardEntries, LeaderboardEntry } from './lib/leaderboard';
@@ -615,6 +615,7 @@ function PlannerApp() {
   const lastPomodoroMusicTrackRef = React.useRef<string | null>(null);
   const lastCatQuoteIdRef = React.useRef<number | undefined>(undefined);
   const lastNewsIntroductionIdRef = React.useRef<number | undefined>(undefined);
+  const lastNewsReopenPromptIdRef = React.useRef<number | undefined>(undefined);
   const lastNewsResumptionIdRef = React.useRef<number | undefined>(undefined);
   const hasAnnouncedNewsRef = React.useRef(false);
   const [catPosition, setCatPosition] = React.useState<{ left: number; top: number } | null>(null);
@@ -2129,6 +2130,18 @@ function PlannerApp() {
     const dialogue = getRandomNewsIntroduction(lastNewsIntroductionIdRef.current);
     lastNewsIntroductionIdRef.current = dialogue.id;
     showCatSpeechBubble(dialogue.text, 'complete', `news-introduction-${Date.now()}`, false);
+  }, [showCatSpeechBubble]);
+
+  const handleNewsPanelDismiss = React.useCallback(() => {
+    const dialogue = getRandomNewsReopenPrompt(lastNewsReopenPromptIdRef.current);
+    lastNewsReopenPromptIdRef.current = dialogue.id;
+    showCatSpeechBubble(dialogue.text, 'complete', `news-dismissed-${Date.now()}`, false);
+  }, [showCatSpeechBubble]);
+
+  const handleNewsPanelReopen = React.useCallback(() => {
+    const dialogue = getRandomNewsResumption(lastNewsResumptionIdRef.current);
+    lastNewsResumptionIdRef.current = dialogue.id;
+    showCatSpeechBubble(dialogue.text, 'complete', `news-reopened-${Date.now()}`, false);
   }, [showCatSpeechBubble]);
 
   React.useEffect(() => {
@@ -4373,7 +4386,12 @@ function PlannerApp() {
           <div className="fixed top-20 right-4 z-50 pointer-events-none">
             <div className="relative">
               {settingsState.catNewsEnabled !== false && (
-                <NewsPanel language={settingsState.language} hidden={Boolean(speechBubble)} />
+                <NewsPanel
+                  language={settingsState.language}
+                  hidden={Boolean(speechBubble)}
+                  onDismiss={handleNewsPanelDismiss}
+                  onReopen={handleNewsPanelReopen}
+                />
               )}
               {speechBubble && (
                 <div className="absolute top-1/2 right-full mr-3 -translate-y-1/2">

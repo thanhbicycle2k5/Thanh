@@ -1,9 +1,8 @@
 import * as React from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { enUS, vi } from 'date-fns/locale';
-import { Newspaper } from 'lucide-react';
+import { ChevronRight, Newspaper } from 'lucide-react';
 import { Card, CardContent, CardTitle } from '@/components/ui/card';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { translations } from '../lib/i18n';
 import type { Language } from '../types';
 
@@ -35,8 +34,19 @@ function isNewsArticle(value: unknown): value is NewsArticle {
     && (typeof article.thumbnail === 'string' || article.thumbnail === null);
 }
 
-export function NewsPanel({ language, hidden = false }: { language: Language; hidden?: boolean }) {
+export function NewsPanel({
+  language,
+  hidden = false,
+  onDismiss,
+  onReopen,
+}: {
+  language: Language;
+  hidden?: boolean;
+  onDismiss: () => void;
+  onReopen: () => void;
+}) {
   const [category, setCategory] = React.useState<NewsCategory>('domestic');
+  const [isDismissed, setIsDismissed] = React.useState(false);
   const [articles, setArticles] = React.useState<NewsArticle[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
@@ -87,44 +97,70 @@ export function NewsPanel({ language, hidden = false }: { language: Language; hi
   }, [loadNews]);
 
   const visibleArticles = articles.filter((article) => article.category === category);
-  if (hidden) return null;
+  if (hidden && !isDismissed) return null;
 
   return (
     <section
       aria-label={t('news')}
-      className="pointer-events-auto absolute right-full top-0 mr-3 w-[min(26rem,calc(100vw-5rem))]"
+      className={`pointer-events-auto absolute right-full top-0 mr-3 ${isDismissed ? 'w-auto' : 'w-[min(26rem,calc(100vw-7rem))]'}`}
     >
-      <div className="flex max-h-[min(70vh,40rem)] min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-3 text-card-foreground shadow-2xl backdrop-blur-md">
-        <div className="mb-2 flex shrink-0 items-center gap-2">
-          <Newspaper className="h-4 w-4 text-[#107C41]" />
-          <h2 className="text-sm font-bold">{t('news')}</h2>
-        </div>
-        <Tabs
-          value={category}
-          onValueChange={(value) => {
-            if (value === 'domestic' || value === 'international') setCategory(value);
+      {isDismissed ? (
+        <button
+          type="button"
+          aria-label={t('news')}
+          title={t('news')}
+          onClick={() => {
+            setIsDismissed(false);
+            onReopen();
           }}
-          className="min-h-0 w-full min-w-0 gap-0"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-[#107C41] shadow-lg transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <TabsList className="grid h-11 w-full shrink-0 grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/50 p-1">
-            <TabsTrigger
-              value="domestic"
-              className="h-full rounded-t-lg rounded-b-none border border-transparent text-xs data-active:border-border data-active:border-b-card data-active:bg-card data-active:text-foreground data-active:shadow-none after:hidden"
-            >
-              {t('domesticNews')}
-            </TabsTrigger>
-            <TabsTrigger
-              value="international"
-              className="h-full rounded-t-lg rounded-b-none border border-transparent text-xs data-active:border-border data-active:border-b-card data-active:bg-card data-active:text-foreground data-active:shadow-none after:hidden"
-            >
-              {t('internationalNews')}
-            </TabsTrigger>
-          </TabsList>
-          {(['domestic', 'international'] as const).map((tabCategory) => (
-            <TabsContent
-              key={tabCategory}
-              value={tabCategory}
-              className="max-h-[min(56vh,32rem)] w-full min-w-0 flex-none space-y-2 overflow-x-hidden overflow-y-auto overscroll-contain p-1 pr-1"
+          <Newspaper className="h-5 w-5" />
+        </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            aria-label={translations[language].close}
+            title={translations[language].close}
+            onClick={() => {
+              setIsDismissed(true);
+              onDismiss();
+            }}
+            className="absolute -left-7 top-1/2 z-10 flex h-8 w-7 -translate-y-1/2 items-center justify-center rounded-l-lg border border-r-0 border-border bg-card/95 text-muted-foreground shadow-lg transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+          <div className="flex max-h-[min(70vh,40rem)] min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card/95 p-3 text-card-foreground shadow-2xl backdrop-blur-md">
+            <div className="mb-2 flex shrink-0 items-center gap-2">
+              <Newspaper className="h-4 w-4 text-[#107C41]" />
+              <h2 className="text-sm font-bold">{t('news')}</h2>
+            </div>
+            <div role="tablist" aria-label={t('news')} className="grid h-11 w-full shrink-0 grid-cols-2 gap-1 rounded-none border-b border-border bg-muted/50 p-1">
+              {(['domestic', 'international'] as const).map((tabCategory) => (
+                <button
+                  key={tabCategory}
+                  id={`news-tab-${tabCategory}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={category === tabCategory}
+                  aria-controls="news-tabpanel"
+                  onClick={() => setCategory(tabCategory)}
+                  className={`h-full rounded-t-lg rounded-b-none border border-transparent text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    category === tabCategory
+                      ? 'border-border border-b-card bg-card text-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {tabCategory === 'domestic' ? t('domesticNews') : t('internationalNews')}
+                </button>
+              ))}
+            </div>
+            <div
+              id="news-tabpanel"
+              role="tabpanel"
+              aria-labelledby={`news-tab-${category}`}
+              className="max-h-[min(56vh,32rem)] w-full min-w-0 space-y-2 overflow-x-hidden overflow-y-auto overscroll-contain p-1"
             >
               {error && (
                 <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
@@ -187,14 +223,14 @@ export function NewsPanel({ language, hidden = false }: { language: Language; hi
                   </Card>
                 </a>
               ))}
-            </TabsContent>
-          ))}
-        </Tabs>
-      </div>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-1.5 top-5 h-3 w-3 rotate-45 border-r border-t border-border bg-card"
-      />
+            </div>
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-1.5 top-5 h-3 w-3 rotate-45 border-r border-t border-border bg-card"
+          />
+        </>
+      )}
     </section>
   );
 }
