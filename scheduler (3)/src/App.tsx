@@ -92,6 +92,7 @@ import { CelebrationEffect } from './components/CelebrationEffect';
 import { StreakSplash } from './components/StreakSplash';
 import { ClockTimerTab } from './components/ClockTimerTab';
 import { SchedulyChat } from './components/SchedulyChat';
+import { NewsPanel } from './components/NewsPanel';
 import { getRandomCatQuote } from './data/catQuotes';
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
@@ -3520,6 +3521,7 @@ function PlannerApp() {
              >
                <Search className={cn("w-4 h-4 transition-colors", isSearchOpen && "text-blue-600")} />
              </Button>
+             <NewsPanel language={settingsState.language} />
              <Button
                variant="ghost"
                size="icon"
