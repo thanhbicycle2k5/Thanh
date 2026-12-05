@@ -4061,17 +4061,6 @@ function PlannerApp() {
             </button>
           )}
 
-          <a
-            href="https://steadent.vercel.app/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex h-12 w-12 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-2xl transition-all hover:scale-110 hover:bg-accent active:scale-95"
-            title="Steadent"
-            aria-label={settingsState.language === 'vi' ? 'Mở Steadent trong tab mới' : 'Open Steadent in a new tab'}
-          >
-            <img src="https://steadent.vercel.app/favicon.svg" alt="" className="h-8 w-8 rounded-lg" />
-          </a>
-
           {!isMobile && (
             <button
               type="button"

@@ -7,8 +7,6 @@ import { handleNativeAIRequest } from './nativeAI';
 
 const SCHEDULY_URL = process.env.EXPO_PUBLIC_SCHEDULY_URL ?? 'https://task2goal.vercel.app';
 const SCHEDULY_ORIGIN = new URL(SCHEDULY_URL).origin;
-const STEADENT_URL = 'https://steadent.vercel.app/';
-const STEADENT_ORIGIN = new URL(STEADENT_URL).origin;
 
 if (!SCHEDULY_URL.startsWith('https://')) {
   throw new Error('The Android app must load Scheduly from a secure HTTPS URL.');
@@ -17,17 +15,6 @@ if (!SCHEDULY_URL.startsWith('https://')) {
 function isAllowedTask2GoalUrl(candidate: string): boolean {
   try {
     return new URL(candidate).origin === SCHEDULY_ORIGIN;
-  } catch {
-    return false;
-  }
-}
-
-function isAllowedAppUrl(candidate: string): boolean {
-  try {
-    const url = new URL(candidate);
-    return url.protocol === 'https:' && (
-      url.origin === SCHEDULY_ORIGIN || url.origin === STEADENT_ORIGIN
-    );
   } catch {
     return false;
   }
@@ -186,13 +173,13 @@ export default function App() {
         }}
         onOpenWindow={(event) => {
           const targetUrl = event.nativeEvent.targetUrl;
-          if (!isAllowedAppUrl(targetUrl)) {
+          if (!isAllowedTask2GoalUrl(targetUrl)) {
             console.warn('Blocked a new window for an untrusted URL.');
             return;
           }
           setWebViewUrl(targetUrl);
         }}
-        onShouldStartLoadWithRequest={(request) => isAllowedAppUrl(request.url)}
+        onShouldStartLoadWithRequest={(request) => isAllowedTask2GoalUrl(request.url)}
         allowsBackForwardNavigationGestures={Platform.OS === 'ios'}
       />
     </View>
