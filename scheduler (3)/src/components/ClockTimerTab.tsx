@@ -4,7 +4,7 @@ import { CLOCK_TIMER_ID, getNextAlarmDate } from '../lib/alarms';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { AlarmClock, Clock3, Play, Square } from 'lucide-react';
+import { AlarmClock, Clock3, Maximize2, Minimize2, Play, Square } from 'lucide-react';
 
 type ClockTimerMode = 'clock' | 'countdown';
 
@@ -23,13 +23,18 @@ function getLocalTime(date: Date): string {
   return `${padTime(date.getHours())}:${padTime(date.getMinutes())}`;
 }
 
-function AnalogClock({ hours, minutes, seconds }: { hours: number; minutes: number; seconds: number }) {
+function AnalogClock({ hours, minutes, seconds, className }: {
+  hours: number;
+  minutes: number;
+  seconds: number;
+  className?: string;
+}) {
   const hourAngle = ((hours % 12) + minutes / 60) * 30;
   const minuteAngle = (minutes + seconds / 60) * 6;
   const secondAngle = seconds * 6;
 
   return (
-    <svg viewBox="0 0 200 200" className="h-44 w-44 drop-shadow-sm" role="img" aria-label={`${padTime(hours)}:${padTime(minutes)}:${padTime(seconds)}`}>
+    <svg viewBox="0 0 200 200" className={cn('h-44 w-44 drop-shadow-sm', className)} role="img" aria-label={`${padTime(hours)}:${padTime(minutes)}:${padTime(seconds)}`}>
       <circle cx="100" cy="100" r="94" className="fill-background stroke-border" strokeWidth="2" />
       {Array.from({ length: 60 }, (_, index) => (
         <line
@@ -96,6 +101,7 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
   const [hours, setHours] = React.useState('0');
   const [minutes, setMinutes] = React.useState('5');
   const [seconds, setSeconds] = React.useState('0');
+  const [isFullscreen, setIsFullscreen] = React.useState(false);
   const durationHours = Math.min(99, Number(hours) || 0);
   const durationMinutes = Math.min(59, Number(minutes) || 0);
   const durationSeconds = Math.min(59, Number(seconds) || 0);
@@ -110,6 +116,15 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
     setMode(scheduledTimer.timerMode ?? 'clock');
     setClockTime(scheduledTimer.time);
   }, [scheduledTimer?.id, scheduledTimer?.oneTimeAt, scheduledTimer?.time, scheduledTimer?.timerMode]);
+
+  React.useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullscreen]);
 
   const remainingSeconds = scheduledTimer?.oneTimeAt
     ? Math.max(0, Math.ceil((Date.parse(scheduledTimer.oneTimeAt) - now.getTime()) / 1000))
@@ -148,19 +163,29 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
   };
 
   const cancelTimer = () => onChange(alarms.filter((alarm) => alarm.id !== CLOCK_TIMER_ID));
+  const clockDateLabel = isCountdownFace
+    ? (isVietnamese ? 'Thời lượng còn lại' : 'Time remaining')
+    : now.toLocaleDateString(isVietnamese ? 'vi-VN' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col items-center gap-2">
+      <div className="relative flex flex-col items-center gap-2">
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="absolute right-0 top-0 z-10 h-8 w-8 rounded-lg text-muted-foreground"
+          onClick={() => setIsFullscreen(true)}
+          aria-label={isVietnamese ? 'Phóng to đồng hồ toàn màn hình' : 'Expand clock to fullscreen'}
+          title={isVietnamese ? 'Toàn màn hình' : 'Fullscreen'}
+        >
+          <Maximize2 className="h-4 w-4" />
+        </Button>
         <AnalogClock hours={faceHours} minutes={faceMinutes} seconds={faceRemainderSeconds} />
         <div className="font-mono text-2xl font-semibold tabular-nums tracking-widest">
           {padTime(faceHours)}:{padTime(faceMinutes)}:{padTime(faceRemainderSeconds)}
         </div>
-        <p className="text-[11px] text-muted-foreground">
-          {isCountdownFace
-            ? (isVietnamese ? 'Thời lượng còn lại' : 'Time remaining')
-            : now.toLocaleDateString(isVietnamese ? 'vi-VN' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
-        </p>
+        <p className="text-[11px] text-muted-foreground">{clockDateLabel}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
@@ -250,6 +275,46 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
           ? (isVietnamese ? 'Đặt giờ chuông' : 'Set alarm')
           : (isVietnamese ? 'Bắt đầu đếm ngược' : 'Start countdown')}
       </Button>
+
+      {isFullscreen && (
+        <div
+          className="fixed inset-0 z-[10001] flex min-h-[100dvh] flex-col items-center justify-center gap-5 bg-background p-6 text-foreground"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isVietnamese ? 'Đồng hồ toàn màn hình' : 'Fullscreen clock'}
+        >
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="absolute right-4 top-4 h-11 w-11 rounded-full sm:right-8 sm:top-8"
+            onClick={() => setIsFullscreen(false)}
+            aria-label={isVietnamese ? 'Thu nhỏ đồng hồ' : 'Exit fullscreen clock'}
+            title={isVietnamese ? 'Thu nhỏ' : 'Exit fullscreen'}
+          >
+            <Minimize2 className="h-5 w-5" />
+          </Button>
+          <AnalogClock
+            hours={faceHours}
+            minutes={faceMinutes}
+            seconds={faceRemainderSeconds}
+            className="h-[min(72vw,65vh)] w-[min(72vw,65vh)] sm:h-[min(65vh,38rem)] sm:w-[min(65vh,38rem)]"
+          />
+          <div className="text-center">
+            <div className="font-mono text-5xl font-semibold tabular-nums tracking-widest sm:text-7xl">
+              {padTime(faceHours)}:{padTime(faceMinutes)}:{padTime(faceRemainderSeconds)}
+            </div>
+            <p className="mt-3 text-sm text-muted-foreground">{clockDateLabel}</p>
+            {scheduledTimer && (
+              <p className="mt-2 text-sm font-medium text-[#107C41]">
+                {scheduledTimer.timerMode === 'countdown'
+                  ? (isVietnamese ? 'Đang đếm ngược' : 'Countdown running')
+                  : (isVietnamese ? `Chuông lúc ${scheduledTimer.time}` : `Alarm set for ${scheduledTimer.time}`)}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
