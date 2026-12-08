@@ -169,19 +169,27 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
 
   return (
     <div className="space-y-3">
-      <div className="relative flex flex-col items-center gap-2">
+      <div className="group/clock-face relative flex flex-col items-center gap-2">
         <Button
           type="button"
           size="icon"
           variant="ghost"
-          className="absolute right-0 top-0 z-10 h-8 w-8 rounded-lg text-muted-foreground"
+          className="absolute right-0 top-0 z-10 hidden h-8 w-8 rounded-lg text-muted-foreground opacity-0 transition-opacity [@media(hover:hover)]:inline-flex group-hover/clock-face:opacity-100 group-focus-within/clock-face:opacity-100"
           onClick={() => setIsFullscreen(true)}
           aria-label={isVietnamese ? 'Phóng to đồng hồ toàn màn hình' : 'Expand clock to fullscreen'}
           title={isVietnamese ? 'Toàn màn hình' : 'Fullscreen'}
         >
           <Maximize2 className="h-4 w-4" />
         </Button>
-        <AnalogClock hours={faceHours} minutes={faceMinutes} seconds={faceRemainderSeconds} />
+        <button
+          type="button"
+          className="cursor-zoom-in rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          onClick={() => setIsFullscreen(true)}
+          aria-label={isVietnamese ? 'Chạm để phóng to đồng hồ' : 'Open fullscreen clock'}
+          title={isVietnamese ? 'Chạm để phóng to' : 'Open fullscreen clock'}
+        >
+          <AnalogClock hours={faceHours} minutes={faceMinutes} seconds={faceRemainderSeconds} />
+        </button>
         <div className="font-mono text-2xl font-semibold tabular-nums tracking-widest">
           {padTime(faceHours)}:{padTime(faceMinutes)}:{padTime(faceRemainderSeconds)}
         </div>
@@ -282,6 +290,9 @@ export function ClockTimerTab({ alarms, language, onChange, onRequestNotificatio
           role="dialog"
           aria-modal="true"
           aria-label={isVietnamese ? 'Đồng hồ toàn màn hình' : 'Fullscreen clock'}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setIsFullscreen(false);
+          }}
         >
           <Button
             type="button"
