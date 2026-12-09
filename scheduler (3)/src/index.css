@@ -28,6 +28,11 @@
 .shared-week-page th { background: #e2e8f0; font-weight: 800; }
 .shared-week-page th small, .shared-week-page td small { display: block; font-size: 9px; opacity: .65; }
 .shared-time-column { width: 58px; background: #f8fafc; font-weight: 700; }
+.shared-week-page .shared-professional-grid { table-layout: fixed; }
+.shared-week-page .shared-professional-grid td { height: 64px; padding: 0; vertical-align: top; }
+.shared-week-page .shared-professional-grid .shared-professional-cell { position: relative; overflow: visible; }
+.shared-week-page .shared-professional-half-hour { position: absolute; inset-inline: 0; top: 32px; border-top: 1px dashed rgb(100 116 139 / 35%); }
+.shared-week-page .shared-professional-task { position: absolute; z-index: 1; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; overflow: hidden; border: 1px solid rgb(0 0 0 / 18%); border-radius: 3px; padding: 3px; font-size: 9px; line-height: 1.15; text-align: left; }
 .shared-state { min-height: 100vh; display: grid; place-items: center; gap: 8px; color: #475569; }
 .schedule-grid[data-theme="light"] th,
 .schedule-grid[data-theme="light"] td {

@@ -465,6 +465,7 @@ export interface SharedScheduleSnapshot {
   plans: Plan[];
   startHour: number;
   endHour: number;
+  scheduleViewMode?: 'hourly' | 'professional';
   language: AppSettings['language'];
   createdAt: string;
   expiresAt: Timestamp;

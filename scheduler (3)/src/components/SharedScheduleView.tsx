@@ -6,11 +6,18 @@ import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { Language, Plan, PlanColor } from '../types';
 import { subscribeSharedSchedule, SharedScheduleSnapshot } from '../lib/firebase';
+import { formatPlanTime, getProfessionalTaskLayouts } from '../lib/taskTime';
+import { getLocalDateKey } from '../lib/streak';
 
 const COLORS: Record<PlanColor, string> = {
   default: '#f8fafc', green: '#92D050', yellow: '#FFFF00', gray: '#7F7F7F',
   red: '#FF0000', blue: '#0070C0', pink: '#FF69B4', purple: '#A855F7', orange: '#F97316',
 };
+const TEXT_COLORS: Record<PlanColor, string> = {
+  default: '#111827', green: '#111827', yellow: '#111827', gray: '#ffffff',
+  red: '#ffffff', blue: '#ffffff', pink: '#111827', purple: '#ffffff', orange: '#111827',
+};
+const PROFESSIONAL_HOUR_HEIGHT = 64;
 
 const weekStartFromQuery = (value: string) => {
   const date = new Date(`${value}T00:00:00`);
@@ -22,9 +29,36 @@ const sharedLabels: Record<Language, { week: string; time: string; task: string;
   vi: { week: 'Tuần', time: 'Giờ', task: 'Nhiệm vụ', hours: 'giờ', loading: 'Đang tải lịch được chia sẻ...', missing: 'Link chia sẻ không tồn tại hoặc đã bị xóa.', loadError: 'Không thể tải lịch được chia sẻ.', invalid: 'Dữ liệu lịch không hợp lệ.', readOnly: 'Lịch được chia sẻ ở chế độ chỉ xem', backToApp: 'Quay lại ứng dụng', downloadPdf: 'Tải PDF', pdfFile: 'task2goal-tuan', creator: 'Người tạo', createdAt: 'tạo lúc', expiresAt: 'liên kết sẽ hết hạn vào' },
 };
 
-function SharedWeekPage({ weekStart, plans, startHour, endHour, language }: { weekStart: Date; plans: Plan[]; startHour: number; endHour: number; language: Language }) {
+function SharedWeekPage({
+  weekStart,
+  plans,
+  startHour,
+  endHour,
+  language,
+  scheduleViewMode,
+}: {
+  weekStart: Date;
+  plans: Plan[];
+  startHour: number;
+  endHour: number;
+  language: Language;
+  scheduleViewMode: 'hourly' | 'professional';
+}) {
   const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
   const hours = Array.from({ length: endHour - startHour + 1 }, (_, index) => startHour + index);
+  const weekPlans = plans.filter((plan) => {
+    const date = new Date(plan.date);
+    return date >= weekStart && date < addDays(weekStart, 7);
+  });
+  const professionalTaskMap = new Map<string, ReturnType<typeof getProfessionalTaskLayouts>>();
+  if (scheduleViewMode === 'professional') {
+    getProfessionalTaskLayouts(weekPlans).forEach((layout) => {
+      const key = `${layout.dayKey}#${Math.floor(layout.startMinute / 60)}`;
+      const tasks = professionalTaskMap.get(key) ?? [];
+      tasks.push(layout);
+      professionalTaskMap.set(key, tasks);
+    });
+  }
   const labels = sharedLabels[language];
   const locale = language === 'vi' ? vi : enUS;
   const dateFormat = language === 'vi' ? 'd/M/yyyy' : 'MMM d, yyyy';
@@ -36,28 +70,69 @@ function SharedWeekPage({ weekStart, plans, startHour, endHour, language }: { we
         <h2>{labels.week} {format(weekStart, 'w', { locale })}</h2>
         <p>{format(weekStart, dateFormat, { locale })} - {format(addDays(weekStart, 6), dateFormat, { locale })}</p>
       </header>
-      <table>
+      <table className={scheduleViewMode === 'professional' ? 'shared-professional-grid' : undefined}>
         <thead>
           <tr>
             <th className="shared-time-column">{labels.time}</th>
             {days.map((day) => <th key={day.toISOString()}>{format(day, 'EEEE', { locale })}<small>{format(day, shortDateFormat, { locale })}</small></th>)}
           </tr>
         </thead>
-        <tbody>
-          {hours.map((hour) => (
-            <tr key={hour}>
-              <td className="shared-time-column">{hour}:00</td>
-              {days.map((day) => {
-                const plan = plans.find((item) => isSameDay(new Date(item.date), day) && item.startHour === hour);
-                const occupied = plans.some((item) => isSameDay(new Date(item.date), day) && item.startHour < hour && item.startHour + item.duration > hour);
-                if (occupied) return null;
-                return <td key={`${day.toISOString()}-${hour}`} rowSpan={plan?.duration || 1} style={plan ? { backgroundColor: COLORS[plan.color] } : undefined}>
-                  {plan && <><strong style={{ textDecoration: plan.isSkipped ? 'line-through' : undefined }}>{plan.title || labels.task}</strong>{plan.duration > 1 && <small>{plan.duration}{labels.hours}</small>}</>}
-                </td>;
-              })}
-            </tr>
-          ))}
-        </tbody>
+        {scheduleViewMode === 'professional' ? (
+          <tbody>
+            {hours.map((hour) => (
+              <tr key={hour}>
+                <td className="shared-time-column">{formatPlanTime(hour)}</td>
+                {days.map((day) => {
+                  const dayKey = getLocalDateKey(day);
+                  const cellLayouts = professionalTaskMap.get(`${dayKey}#${hour}`) ?? [];
+                  return (
+                    <td key={`${dayKey}-${hour}`} className="shared-professional-cell">
+                      <div aria-hidden="true" className="shared-professional-half-hour" />
+                      {cellLayouts.map(({ plan, startMinute, endMinute, lane, laneCount }) => {
+                        const startOffset = startMinute - hour * 60;
+                        const endLabel = formatPlanTime(Math.floor(endMinute / 60), endMinute % 60);
+                        return (
+                          <div
+                            key={plan.id}
+                            className="shared-professional-task"
+                            style={{
+                              top: startOffset * PROFESSIONAL_HOUR_HEIGHT / 60,
+                              height: (endMinute - startMinute) * PROFESSIONAL_HOUR_HEIGHT / 60,
+                              left: `${lane * 100 / laneCount}%`,
+                              width: `${100 / laneCount}%`,
+                              backgroundColor: COLORS[plan.color],
+                              color: TEXT_COLORS[plan.color],
+                              textDecoration: plan.isSkipped ? 'line-through' : undefined,
+                            }}
+                          >
+                            <strong>{`${formatPlanTime(plan.startHour, plan.startMinute ?? 0)} - ${endLabel}`}</strong>
+                            <span>{plan.title || labels.task}</span>
+                          </div>
+                        );
+                      })}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        ) : (
+          <tbody>
+            {hours.map((hour) => (
+              <tr key={hour}>
+                <td className="shared-time-column">{hour}:00</td>
+                {days.map((day) => {
+                  const plan = weekPlans.find((item) => isSameDay(new Date(item.date), day) && item.startHour === hour);
+                  const occupied = weekPlans.some((item) => isSameDay(new Date(item.date), day) && item.startHour < hour && item.startHour + item.duration > hour);
+                  if (occupied) return null;
+                  return <td key={`${day.toISOString()}-${hour}`} rowSpan={plan?.duration || 1} style={plan ? { backgroundColor: COLORS[plan.color] } : undefined}>
+                    {plan && <><strong style={{ textDecoration: plan.isSkipped ? 'line-through' : undefined }}>{plan.title || labels.task}</strong>{plan.duration > 1 && <small>{plan.duration}{labels.hours}</small>}</>}
+                  </td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        )}
       </table>
     </section>
   );
@@ -137,7 +212,7 @@ export function SharedScheduleView({ shareId }: { shareId: string }) {
     <div ref={pagesRef} className="shared-pages">
       {Array.from({ length: weekCount }, (_, index) => {
         const weekStart = addWeeks(start, index);
-        return <React.Fragment key={weekStart.toISOString()}><SharedWeekPage weekStart={weekStart} plans={snapshot.plans} startHour={snapshot.startHour} endHour={snapshot.endHour} language={snapshot.language} /></React.Fragment>;
+        return <React.Fragment key={weekStart.toISOString()}><SharedWeekPage weekStart={weekStart} plans={snapshot.plans} startHour={snapshot.startHour} endHour={snapshot.endHour} language={snapshot.language} scheduleViewMode={snapshot.scheduleViewMode ?? 'hourly'} /></React.Fragment>;
       })}
     </div>
     <p className="shared-attribution">{labels.creator} {ownerLabel}, {labels.createdAt} {format(new Date(snapshot.createdAt), dateTimeFormat, { locale })}, {labels.expiresAt} {format(snapshot.expiresAt.toDate(), dateTimeFormat, { locale })}</p>

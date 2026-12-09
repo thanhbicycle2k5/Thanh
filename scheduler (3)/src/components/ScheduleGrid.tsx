@@ -387,7 +387,12 @@ interface ScheduleGridProps {
   allPlans?: Plan[];
   quickEditEnabled?: boolean;
   sharedLinks?: SharedScheduleLink[];
-  onCreateShare?: (startWeek: Date, endWeek: Date, plans: Plan[]) => Promise<SharedScheduleResult>;
+  onCreateShare?: (
+    startWeek: Date,
+    endWeek: Date,
+    plans: Plan[],
+    scheduleViewMode: ScheduleViewMode,
+  ) => Promise<SharedScheduleResult>;
   onCancelShare?: (shareId: string) => Promise<void>;
 }
 
@@ -1407,7 +1412,7 @@ function ScheduleGridComponent({
     const endWeek = new Date(`${shareEndWeek}T00:00:00`);
     setIsSharing(true);
     try {
-      const shared = await onCreateShare(currentWeekStart, endWeek, allPlans);
+      const shared = await onCreateShare(currentWeekStart, endWeek, allPlans, scheduleViewMode);
       setShareId(shared.id);
       setShareLink(shared.url);
     } catch (error) {

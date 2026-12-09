@@ -3287,7 +3287,12 @@ function PlannerApp() {
     void cancelScheduledNotificationById(id);
   }, [activeUid, captureUndoSnapshot, isOnline]);
 
-  const handleCreateShare = React.useCallback(async (startWeek: Date, endWeek: Date, sourcePlans: Plan[]) => {
+  const handleCreateShare = React.useCallback(async (
+    startWeek: Date,
+    endWeek: Date,
+    sourcePlans: Plan[],
+    scheduleViewMode: 'hourly' | 'professional',
+  ) => {
     if (!activeUid) throw new Error('Bạn cần đăng nhập để chia sẻ lịch.');
     const startKey = format(startWeek, 'yyyy-MM-dd');
     const endKey = format(endWeek, 'yyyy-MM-dd');
@@ -3308,6 +3313,7 @@ function PlannerApp() {
       plans: selectedPlans,
       startHour: settingsState.startHour,
       endHour: settingsState.endHour,
+      scheduleViewMode,
       language: settingsState.language,
       createdAt: new Date().toISOString(),
       expiresAt: Timestamp.fromMillis(Date.now() + (24 * 60 * 60 * 1000)),
