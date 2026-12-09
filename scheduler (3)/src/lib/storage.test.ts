@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
-import { mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges } from './sync';
+import { flushSyncQueue, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges } from './sync';
 import { Plan } from '../types';
 
 test('none is a valid notification sound setting', () => {
@@ -434,6 +434,102 @@ test('task status updates sync without overwriting newer task details', () => {
   assert.equal(merged.isSkipped, false);
   assert.equal(merged.title, 'Renamed on the other device');
   assert.equal(merged.notes, 'Newer notes');
+});
+
+test('a stale queued status update does not overwrite a newer cloud completion', () => {
+  const base: Plan = {
+    id: 'stale-queued-status',
+    title: 'Task title',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+    version: 1,
+  };
+  const queuedUpdate: Plan = {
+    ...base,
+    color: 'gray',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    version: 2,
+  };
+  const cloudCompletion: Plan = {
+    ...base,
+    color: 'green',
+    updatedAt: '2026-10-20T12:00:00.000Z',
+    version: 3,
+  };
+
+  const merged = mergePlanChanges(base, queuedUpdate, cloudCompletion);
+
+  assert.equal(merged.color, 'green');
+  assert.equal(merged.updatedAt, cloudCompletion.updatedAt);
+
+  const newerQueuedUpdate = {
+    ...queuedUpdate,
+    updatedAt: '2026-10-20T13:00:00.000Z',
+  };
+  const mergedNewerUpdate = mergePlanChanges(base, newerQueuedUpdate, cloudCompletion);
+
+  assert.equal(mergedNewerUpdate.color, 'gray');
+  assert.equal(mergedNewerUpdate.updatedAt, newerQueuedUpdate.updatedAt);
+});
+
+test('flushing a queued update preserves its original timestamp', async () => {
+  const values = new Map<string, string>();
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+      },
+    },
+  });
+
+  const basePlan: Plan = {
+    id: 'offline-status',
+    title: 'Offline task',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-10-20T10:00:00.000Z',
+  };
+  const queuedPlan: Plan = {
+    ...basePlan,
+    color: 'gray',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    version: 2,
+    syncStatus: 'pending',
+  };
+  values.set('scheduler_sync_queue_v1', JSON.stringify([{
+    id: 'offline-status-update',
+    uid: 'user',
+    planId: queuedPlan.id,
+    type: 'update',
+    plan: queuedPlan,
+    basePlan,
+    timestamp: queuedPlan.updatedAt,
+    updatedAt: queuedPlan.updatedAt,
+    deviceId: 'offline-device',
+  }]));
+
+  try {
+    let savedPlan: Plan | undefined;
+    await flushSyncQueue('user', async (plan) => {
+      savedPlan = plan;
+    }, async () => undefined);
+
+    assert.equal(savedPlan?.updatedAt, queuedPlan.updatedAt);
+  } finally {
+    if (previousWindow) {
+      Object.defineProperty(globalThis, 'window', previousWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
 });
 
 test('undo reverts only fields changed by the action and preserves unrelated newer changes', () => {

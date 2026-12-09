@@ -210,9 +210,17 @@ const PLAN_CONTENT_FIELDS = [
 
 export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: Plan): Plan => {
   const merged = { ...latestPlan };
+  const updatedAt = updatedPlan.updatedAt || updatedPlan.createdAt;
+  const latestUpdatedAt = latestPlan.updatedAt || latestPlan.createdAt;
+  const updatedTimestamp = updatedAt ? new Date(updatedAt).getTime() : 0;
+  const latestTimestamp = latestUpdatedAt ? new Date(latestUpdatedAt).getTime() : 0;
+  const updateIsNewer = Number.isFinite(updatedTimestamp)
+    && (!Number.isFinite(latestTimestamp) || updatedTimestamp > latestTimestamp);
 
   PLAN_CONTENT_FIELDS.forEach((field) => {
     if (JSON.stringify(basePlan[field]) === JSON.stringify(updatedPlan[field])) return;
+    const changedOnLatest = JSON.stringify(basePlan[field]) !== JSON.stringify(latestPlan[field]);
+    if (changedOnLatest && !updateIsNewer) return;
 
     const value = updatedPlan[field];
     if (value === undefined) {
@@ -225,8 +233,8 @@ export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: 
   return {
     ...merged,
     createdAt: latestPlan.createdAt ?? basePlan.createdAt ?? updatedPlan.createdAt,
-    updatedAt: updatedPlan.updatedAt,
-    deviceId: updatedPlan.deviceId ?? latestPlan.deviceId,
+    updatedAt: updateIsNewer ? updatedPlan.updatedAt : latestPlan.updatedAt ?? updatedPlan.updatedAt,
+    deviceId: updateIsNewer ? updatedPlan.deviceId ?? latestPlan.deviceId : latestPlan.deviceId ?? updatedPlan.deviceId,
     syncStatus: updatedPlan.syncStatus ?? latestPlan.syncStatus,
     version: Math.max(latestPlan.version ?? 0, updatedPlan.version ?? 0) + 1,
   };
@@ -321,7 +329,7 @@ export const flushSyncQueue = async (
         continue;
       }
       if (entry.plan) {
-        await savePlan(markPlanForSync(entry.plan), entry.basePlan);
+        await savePlan(entry.plan, entry.basePlan);
       }
     } catch {
       remaining.push(entry);
