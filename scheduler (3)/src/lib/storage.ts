@@ -15,7 +15,7 @@ export const defaultSettings: AppSettings = {
   startHour: 7,
   endHour: 22,
   boardOpacity: 1,
-  catNewsEnabled: true,
+  catNewsEnabled: false,
   catColor: 'yellow',
   gymRestEnabled: false,
   gymRestDurationSeconds: 60,

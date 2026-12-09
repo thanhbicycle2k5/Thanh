@@ -28,6 +28,7 @@ import { getPlanStartDate, isPlanPastEndGracePeriod, isReminderStillRelevant } f
 import { calculatePomodoroRemainingSeconds, shouldStartPomodoroMusic } from './lib/pomodoro';
 import { calculateStreak, getCompletedDayKeys, getLocalDateKey, getPlanLocalDateKey, isPlanOnLocalDate } from './lib/streak';
 import { getSchedulyMessage, SchedulyStatus, getRandomPomodoroEncouragementMessage } from './lib/schedulyMessages';
+import { shouldShowCatNewsReminder } from './lib/catNewsReminder';
 import { healthTipsManager } from './lib/healthTips';
 import { requestUniversalNotificationPermission, registerNotificationWorker, cancelScheduledNotificationById, showImmediateNotification, buildNotificationTitle, buildNotificationBody, clearScheduledNotifications as clearAllWorkerNotifications, showNowNotification } from './lib/notification';
 import { CLOCK_TIMER_ID, getAlarmOccurrenceKey, isAlarmDueAt } from './lib/alarms';
@@ -646,6 +647,7 @@ function PlannerApp() {
   const lastNewsIntroductionIdRef = React.useRef<number | undefined>(undefined);
   const lastNewsReopenPromptIdRef = React.useRef<number | undefined>(undefined);
   const lastNewsResumptionIdRef = React.useRef<number | undefined>(undefined);
+  const lastNewsReminderAtRef = React.useRef<number | null>(null);
   const hasAnnouncedNewsRef = React.useRef(false);
   const [catPosition, setCatPosition] = React.useState<{ left: number; top: number } | null>(null);
   const [isSchedulyChatOpen, setIsSchedulyChatOpen] = React.useState(false);
@@ -2219,6 +2221,40 @@ function PlannerApp() {
     }
     showNewsIntroduction();
   }, [settingsState.catEnabled, settingsState.catNewsEnabled, showNewsIntroduction, speechBubble]);
+
+  React.useEffect(() => {
+    if (
+      settingsState.catEnabled === false
+      || settingsState.catNewsEnabled !== false
+      || speechBubble
+    ) return;
+
+    if (lastNewsReminderAtRef.current === null) {
+      try {
+        const storedTimestamp = window.localStorage.getItem('scheduly_cat_news_reminder_last_shown');
+        const parsedTimestamp = storedTimestamp === null ? null : Number(storedTimestamp);
+        lastNewsReminderAtRef.current = Number.isFinite(parsedTimestamp) ? parsedTimestamp : null;
+      } catch (error) {
+        console.warn('Unable to read the cat news reminder timestamp:', error);
+      }
+    }
+
+    const now = Date.now();
+    if (!shouldShowCatNewsReminder(lastNewsReminderAtRef.current, now)) return;
+
+    lastNewsReminderAtRef.current = now;
+    try {
+      window.localStorage.setItem('scheduly_cat_news_reminder_last_shown', String(now));
+    } catch (error) {
+      console.warn('Unable to save the cat news reminder timestamp:', error);
+    }
+    showCatSpeechBubble(
+      translations[settingsState.language].catNewsOptInReminder,
+      'complete',
+      `news-opt-in-reminder-${now}`,
+      false,
+    );
+  }, [settingsState.catEnabled, settingsState.catNewsEnabled, settingsState.language, showCatSpeechBubble, speechBubble]);
 
   const handleSpeechBubbleClose = React.useCallback(() => {
     if (

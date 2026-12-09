@@ -9,8 +9,8 @@ test('none is a valid notification sound setting', () => {
   assert.equal(normalizeSettings({ notificationSound: 'none' }).notificationSound, 'none');
 });
 
-test('cat news bulletin is enabled by default and persists explicit choices', () => {
-  assert.equal(normalizeSettings({}).catNewsEnabled, true);
+test('cat news bulletin is disabled by default and persists explicit choices', () => {
+  assert.equal(normalizeSettings({}).catNewsEnabled, false);
   assert.equal(normalizeSettings({ catNewsEnabled: false }).catNewsEnabled, false);
   assert.equal(normalizeSettings({ catNewsEnabled: true }).catNewsEnabled, true);
 });
