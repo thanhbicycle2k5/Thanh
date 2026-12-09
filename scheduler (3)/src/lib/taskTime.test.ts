@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { doPlanTimesOverlap, getPlanReminderDate, getPlanStartDate, getPlanEndDate, getPlanEndMinutes, getTopmostNonOverlappingPlans, START_MINUTE_OPTIONS, isPlanPastEndGracePeriod, isReminderStillRelevant, isWithinReminderWindow } from './taskTime';
+import { doPlanTimesOverlap, getPlanReminderDate, getPlanStartDate, getPlanEndDate, getPlanEndMinutes, getProfessionalTaskLayouts, getTopmostNonOverlappingPlans, START_MINUTE_OPTIONS, isPlanPastEndGracePeriod, isReminderStillRelevant, isWithinReminderWindow } from './taskTime';
 
 test('supports start minutes in 5-minute increments', () => {
   const date = getPlanStartDate({
@@ -91,6 +91,52 @@ test('keeps only the topmost task when scheduled tasks overlap', () => {
   };
 
   assert.deepEqual(getTopmostNonOverlappingPlans([olderPlan, newerPlan]).map((plan) => plan.id), ['newer']);
+});
+
+test('professional task layout uses exact durations and separate lanes for overlaps', () => {
+  const plans = [
+    {
+      id: 'first',
+      title: 'First',
+      date: '2026-10-19',
+      startHour: 8,
+      startMinute: 30,
+      duration: 1,
+      color: 'yellow' as const,
+    },
+    {
+      id: 'overlapping',
+      title: 'Overlapping',
+      date: '2026-10-19',
+      startHour: 9,
+      startMinute: 0,
+      duration: 1,
+      color: 'blue' as const,
+    },
+    {
+      id: 'next',
+      title: 'Next',
+      date: '2026-10-19',
+      startHour: 10,
+      startMinute: 0,
+      duration: 1,
+      color: 'green' as const,
+    },
+  ];
+
+  const layouts = getProfessionalTaskLayouts(plans);
+
+  assert.deepEqual(layouts.map(({ plan, startMinute, endMinute, lane, laneCount }) => ({
+    id: plan.id,
+    startMinute,
+    endMinute,
+    lane,
+    laneCount,
+  })), [
+    { id: 'first', startMinute: 510, endMinute: 570, lane: 0, laneCount: 2 },
+    { id: 'overlapping', startMinute: 540, endMinute: 600, lane: 1, laneCount: 2 },
+    { id: 'next', startMinute: 600, endMinute: 660, lane: 0, laneCount: 1 },
+  ]);
 });
 
 test('grays a task only after one hour has passed since its scheduled end', () => {

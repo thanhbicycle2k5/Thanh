@@ -32,14 +32,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { START_MINUTE_OPTIONS, doPlanTimesOverlap, formatPlanTime, getPlanEndMinutes, getTopmostNonOverlappingPlans } from '../lib/taskTime';
+import { START_MINUTE_OPTIONS, doPlanTimesOverlap, formatPlanTime, getPlanEndMinutes, getProfessionalTaskLayouts, getTopmostNonOverlappingPlans } from '../lib/taskTime';
 import { getColorForClickCount } from '../lib/taskColor';
 import { createAppliedOccurrencePlan, getAppliedOccurrenceDateKeys } from '../lib/taskRecurrence';
 import { getTaskClipboardText, parsePlainTask, type CopiedTask } from '../lib/taskClipboard';
 import type { SharedScheduleLink } from '../lib/firebase';
+import { getLocalDateKey } from '../lib/streak';
 
 const WEEK_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export type WeekDay = (typeof WEEK_DAYS)[number];
+type ScheduleViewMode = 'hourly' | 'professional';
+const SCHEDULE_VIEW_MODE_KEY = 'task2goal_schedule_view_mode_v1';
+const PROFESSIONAL_HOUR_HEIGHT = 64;
 type ExportPreview = {
   dataUrl: string;
   objectUrl: string;
@@ -410,6 +414,30 @@ function ScheduleGridComponent({
   const t = React.useCallback((key: keyof typeof translations.en) => translations[language][key], [language]);
   const dayLabels = React.useMemo(() => [t('monday'), t('tuesday'), t('wednesday'), t('thursday'), t('friday'), t('saturday'), t('sunday')], [t]);
   const dayShortLabels = React.useMemo(() => [t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat'), t('sun')], [t]);
+  const [scheduleViewMode, setScheduleViewMode] = React.useState<ScheduleViewMode>(() => {
+    try {
+      return window.localStorage.getItem(SCHEDULE_VIEW_MODE_KEY) === 'professional'
+        ? 'professional'
+        : 'hourly';
+    } catch (error) {
+      console.warn('Unable to read the saved schedule view mode:', error);
+      return 'hourly';
+    }
+  });
+  const [currentTime, setCurrentTime] = React.useState(() => new Date());
+
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem(SCHEDULE_VIEW_MODE_KEY, scheduleViewMode);
+    } catch (error) {
+      console.warn('Unable to save the schedule view mode:', error);
+    }
+  }, [scheduleViewMode]);
+
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const getLunarLabel = React.useCallback((date: Date) => {
     try {
@@ -431,6 +459,7 @@ function ScheduleGridComponent({
   const [notePreviewPlan, setNotePreviewPlan] = React.useState<Plan | null>(null);
   const [grayTaskToResolve, setGrayTaskToResolve] = React.useState<Plan | null>(null);
   const [pasteActionCell, setPasteActionCell] = React.useState<string | null>(null);
+  const professionalCellLongPressRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     if (!pasteActionCell) return;
@@ -555,6 +584,17 @@ function ScheduleGridComponent({
   }, [currentWeekStart]);
 
   const visiblePlans = React.useMemo(() => getTopmostNonOverlappingPlans(plans), [plans]);
+  const professionalTaskLayouts = React.useMemo(() => getProfessionalTaskLayouts(plans), [plans]);
+  const professionalTaskMap = React.useMemo(() => {
+    const map = new Map<string, typeof professionalTaskLayouts>();
+    professionalTaskLayouts.forEach((layout) => {
+      const key = `${layout.dayKey}#${layout.plan.startHour}`;
+      const tasks = map.get(key) ?? [];
+      tasks.push(layout);
+      map.set(key, tasks);
+    });
+    return map;
+  }, [professionalTaskLayouts]);
 
   const occupiedHoursMap = React.useMemo(() => {
     const map = new Map<string, boolean>();
@@ -988,7 +1028,12 @@ function ScheduleGridComponent({
     }
   }, [onAddPlan, plans, endHour, quickEditEnabled]);
 
-  const handleUnifiedClick = React.useCallback((date: Date, hour: number, existingPlan?: Plan | null) => {
+  const handleUnifiedClick = React.useCallback((
+    date: Date,
+    hour: number,
+    existingPlan?: Plan | null,
+    startMinute = 0,
+  ) => {
     if (dragStateSuppressClick.current) {
       dragStateSuppressClick.current = false;
       return;
@@ -1031,13 +1076,13 @@ function ScheduleGridComponent({
           title: '',
           date: date.toISOString(),
           startHour: hour,
-          startMinute: 0,
+          startMinute,
           duration: 1,
           color: 'yellow'
         } as Plan);
         setNewTitle('');
         setNewColor('yellow');
-        setNewStartMinute(0);
+        setNewStartMinute(startMinute);
         setNewDuration(1);
         setNewApplyMode('none');
         setNewApplyDays([]);
@@ -1463,12 +1508,37 @@ function ScheduleGridComponent({
       <div
         className="sticky top-0 z-[70] isolate overflow-hidden rounded-none border-b border-border bg-card shadow-sm"
       >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5">
+          <span className="text-[10px] font-semibold text-muted-foreground">{t('scheduleViewMode')}</span>
+          <div role="group" aria-label={t('scheduleViewMode')} className="flex items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={scheduleViewMode === 'hourly' ? 'default' : 'outline'}
+              aria-pressed={scheduleViewMode === 'hourly'}
+              onClick={() => setScheduleViewMode('hourly')}
+              className="h-7 px-2 text-[10px] md:text-xs"
+            >
+              {t('scheduleModeHourly')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={scheduleViewMode === 'professional' ? 'default' : 'outline'}
+              aria-pressed={scheduleViewMode === 'professional'}
+              onClick={() => setScheduleViewMode('professional')}
+              className="h-7 px-2 text-[10px] md:text-xs"
+            >
+              {t('scheduleModeProfessional')}
+            </Button>
+          </div>
+        </div>
         <div
           ref={scheduleHeaderScrollRef}
           className="overflow-x-auto [scroll-behavior:auto] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onScroll={(event) => syncScheduleHorizontalScroll(event.currentTarget, scheduleBodyScrollRef.current)}
         >
-          <table className="w-full border-collapse table-fixed min-w-[600px] !bg-transparent" style={{ background: 'transparent', backgroundColor: 'transparent' }}>
+          <table className={cn("w-full border-collapse table-fixed !bg-transparent", scheduleViewMode === 'professional' ? 'min-w-[900px]' : 'min-w-[600px]')} style={{ background: 'transparent', backgroundColor: 'transparent' }}>
             <colgroup>
               <col className="w-14 md:w-20" />
               <col span={7} />
@@ -1483,56 +1553,218 @@ function ScheduleGridComponent({
         className="overflow-x-auto [scroll-behavior:auto]"
         onScroll={(event) => syncScheduleHorizontalScroll(event.currentTarget, scheduleHeaderScrollRef.current)}
       >
-      <table ref={scheduleTableRef} className="w-full border-collapse table-fixed min-w-[600px] !bg-transparent" style={{ background: 'transparent', backgroundColor: 'transparent' }}>
+      <table ref={scheduleTableRef} className={cn("w-full border-collapse table-fixed !bg-transparent", scheduleViewMode === 'professional' ? 'min-w-[900px]' : 'min-w-[600px]')} style={{ background: 'transparent', backgroundColor: 'transparent' }}>
         <colgroup>
           <col className="w-14 md:w-20" />
           <col span={7} />
         </colgroup>
         <thead className="hidden">{scheduleHeaderRow}</thead>
-        <tbody style={{ background: 'transparent', backgroundColor: 'transparent' }}>
-          {HOURS.map(hour => (
-            <tr key={hour} data-schedule-hour={hour} className="h-10 md:h-12" style={{ background: 'transparent', backgroundColor: 'transparent' }}>
-              <td className="relative border text-center font-black text-[10px] md:text-xs sticky left-0 z-20 border-border text-foreground after:absolute after:inset-y-0 after:right-[-1px] after:w-px after:bg-border after:content-['']" style={{ backgroundColor: 'var(--card)', borderColor: theme === 'light' ? '#000' : 'var(--border)' }}>
-                {hour}:00
-              </td>
-              {daysOfCurrentWeek.map((day, dayIndex) => {
-                const dayKey = format(day, 'yyyy-MM-dd');
-                const plan = planMap.get(`${dayKey}#${hour}`);
-                const isPartOfPreviousPlan = occupiedHoursMap.has(`${dayKey}#${hour}`);
+        {scheduleViewMode === 'professional' ? (
+          <tbody style={{ background: 'transparent', backgroundColor: 'transparent' }}>
+            {HOURS.map((hour) => (
+              <tr
+                key={hour}
+                data-schedule-hour={hour}
+                style={{ height: PROFESSIONAL_HOUR_HEIGHT, background: 'transparent', backgroundColor: 'transparent' }}
+              >
+                <td
+                  className="relative sticky left-0 z-20 border text-center font-black text-[10px] md:text-xs text-foreground after:absolute after:inset-y-0 after:right-[-1px] after:w-px after:bg-border after:content-['']"
+                  style={{ height: PROFESSIONAL_HOUR_HEIGHT, backgroundColor: 'var(--card)', borderColor: theme === 'light' ? '#000' : 'var(--border)' }}
+                >
+                  {formatPlanTime(hour)}
+                </td>
+                {daysOfCurrentWeek.map((day, dayIndex) => {
+                  const dayKey = getLocalDateKey(day);
+                  const cellKey = `${dayKey}#${hour}`;
+                  const cellLayouts = professionalTaskMap.get(cellKey) ?? [];
+                  const currentMinute = currentTime.getHours() * 60 + currentTime.getMinutes();
+                  const isCurrentDay = dayKey === getLocalDateKey(currentTime);
+                  const showCurrentTime = isCurrentDay
+                    && currentTime.getHours() === hour
+                    && currentMinute >= startHour * 60
+                    && currentMinute <= (endHour + 1) * 60;
 
-                return (
-                  <ScheduleCell
-                    key={dayIndex}
-                    dayKey={dayKey}
-                    dayIndex={dayIndex}
-                    hour={hour}
-                    plan={plan}
-                    isPartOfPreviousPlan={isPartOfPreviousPlan}
-                    day={day}
-                    handleUnifiedClick={handleUnifiedClick}
-                    handlePasteTask={handlePasteTask}
-                    showPasteAction={pasteActionCell === `${dayKey}#${hour}`}
-                    handleShowPasteAction={setPasteActionCell}
-                    handleOpenEdit={handleOpenEdit}
-                    handlePlanClick={handlePlanClick}
-                    handlePlanPointerDown={handlePlanPointerDown}
-                    handlePlanPointerMove={handlePlanPointerMove}
-                    handlePlanPointerUp={handlePlanPointerUp}
-                    handlePlanTouchStart={handlePlanTouchStart}
-                    handlePlanTouchMove={handlePlanTouchMove}
-                    handlePlanTouchEnd={handlePlanTouchEnd}
-                    isDragging={draggingPlanId === plan?.id}
-                    isDropTarget={dragTarget?.day === dayKey && dragTarget.hour >= hour && dragTarget.hour < hour + (plan?.duration || 1)}
-                    dropTargetHour={dragTarget?.day === dayKey ? dragTarget.hour : null}
-                    t={t}
-                    boardOpacity={visibleBoardOpacity}
-                    quickEditEnabled={quickEditEnabled}
-                  />
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
+                  return (
+                    <td
+                      key={dayIndex}
+                      data-schedule-cell="true"
+                      data-day={dayKey}
+                      data-hour={hour}
+                      className="relative border p-0 align-top"
+                      style={{
+                        height: PROFESSIONAL_HOUR_HEIGHT,
+                        backgroundColor: `color-mix(in srgb, var(--card) ${effectiveBoardOpacity * 100}%, transparent)`,
+                        borderColor: theme === 'light' ? '#000' : 'var(--border)',
+                      }}
+                      onClick={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        const minutesFromTop = Math.max(0, Math.min(59, ((event.clientY - rect.top) / rect.height) * 60));
+                        const snappedMinute = Math.floor(minutesFromTop / 5) * 5;
+                        handleUnifiedClick(day, hour, null, snappedMinute);
+                      }}
+                      onContextMenu={(event) => {
+                        if (cellLayouts.length > 0) return;
+                        if (isMobileViewport() && !quickEditEnabled) {
+                          event.preventDefault();
+                          return;
+                        }
+                        event.preventDefault();
+                        setPasteActionCell(cellKey);
+                      }}
+                      onTouchStart={() => {
+                        if (cellLayouts.length > 0 || (isMobileViewport() && !quickEditEnabled)) return;
+                        professionalCellLongPressRef.current = window.setTimeout(() => setPasteActionCell(cellKey), 600);
+                      }}
+                      onTouchEnd={() => {
+                        if (professionalCellLongPressRef.current !== null) window.clearTimeout(professionalCellLongPressRef.current);
+                      }}
+                      onTouchCancel={() => {
+                        if (professionalCellLongPressRef.current !== null) window.clearTimeout(professionalCellLongPressRef.current);
+                      }}
+                    >
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 z-[1] border-t border-dashed border-border/40"
+                        style={{ top: PROFESSIONAL_HOUR_HEIGHT / 2 }}
+                      />
+                      {cellLayouts.map((layout) => {
+                        const { plan, startMinute, endMinute, lane, laneCount } = layout;
+                        const startOffset = startMinute - hour * 60;
+                        const blockHeight = (endMinute - startMinute) * PROFESSIONAL_HOUR_HEIGHT / 60;
+                        const endLabel = formatPlanTime(Math.floor(endMinute / 60), endMinute % 60);
+                        return (
+                          <div
+                            key={plan.id}
+                            className={cn(
+                              "group absolute z-10 flex cursor-grab touch-pan-x touch-pan-y select-none flex-col overflow-hidden rounded-sm border border-black/15 p-1 text-[9px] font-bold leading-tight shadow-sm md:text-[10px]",
+                              COLOR_MAP[plan.color],
+                              draggingPlanId === plan.id && "cursor-grabbing opacity-60",
+                            )}
+                            style={{
+                              top: startOffset * PROFESSIONAL_HOUR_HEIGHT / 60,
+                              height: blockHeight,
+                              left: `${lane * 100 / laneCount}%`,
+                              width: `${100 / laneCount}%`,
+                              backgroundColor: PLAN_BACKGROUND_COLORS[plan.color],
+                            }}
+                            onPointerDown={(event) => handlePlanPointerDown(plan, event)}
+                            onPointerMove={handlePlanPointerMove}
+                            onPointerUp={handlePlanPointerUp}
+                            onPointerCancel={handlePlanPointerUp}
+                            onTouchStart={(event) => handlePlanTouchStart(plan, event)}
+                            onTouchMove={handlePlanTouchMove}
+                            onTouchEnd={handlePlanTouchEnd}
+                            onTouchCancel={handlePlanTouchEnd}
+                            onContextMenu={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                            }}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleUnifiedClick(day, plan.startHour, plan, plan.startMinute ?? 0);
+                            }}
+                          >
+                            <span className="shrink-0 opacity-80">
+                              {formatPlanTime(plan.startHour, plan.startMinute ?? 0)} - {endLabel}
+                            </span>
+                            <span className={cn("line-clamp-2 break-words", plan.title === '' && "italic opacity-30", plan.isSkipped && "line-through")}>
+                              {plan.title || t('enterTask')}
+                            </span>
+                            {plan.notes && (
+                              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-current opacity-50" title={plan.notes} />
+                            )}
+                            <button
+                              type="button"
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                handleOpenEdit(plan, event);
+                              }}
+                              className="absolute bottom-0.5 right-0.5 rounded bg-muted/50 p-1 opacity-0 transition-opacity group-hover:opacity-100"
+                              aria-label="Chỉnh sửa task"
+                            >
+                              <Edit2 className="h-2 w-2 md:h-3 md:w-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                      {showCurrentTime && (
+                        <div
+                          aria-label={`Current time ${formatPlanTime(currentTime.getHours(), currentTime.getMinutes())}`}
+                          className="pointer-events-none absolute inset-x-0 z-30 border-t-2 border-red-500"
+                          style={{ top: currentTime.getMinutes() * PROFESSIONAL_HOUR_HEIGHT / 60 }}
+                        >
+                          <span className="absolute -left-1 -top-1.5 h-2 w-2 rounded-full bg-red-500" />
+                        </div>
+                      )}
+                      {dragTarget?.day === dayKey && dragTarget.hour === hour && (
+                        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-1 rounded-full bg-primary shadow-[0_0_0_2px_color-mix(in_srgb,var(--primary)_25%,transparent)]" />
+                      )}
+                      {pasteActionCell === cellKey && (
+                        <button
+                          type="button"
+                          className="absolute inset-1 z-40 flex items-center justify-center gap-1 rounded-md bg-primary px-1 text-[10px] font-bold text-primary-foreground shadow"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handlePasteTask(day, hour);
+                          }}
+                        >
+                          <Clipboard className="h-3 w-3" />
+                          <span>Dán task</span>
+                        </button>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        ) : (
+          <tbody style={{ background: 'transparent', backgroundColor: 'transparent' }}>
+            {HOURS.map(hour => (
+              <tr key={hour} data-schedule-hour={hour} className="h-10 md:h-12" style={{ background: 'transparent', backgroundColor: 'transparent' }}>
+                <td className="relative border text-center font-black text-[10px] md:text-xs sticky left-0 z-20 border-border text-foreground after:absolute after:inset-y-0 after:right-[-1px] after:w-px after:bg-border after:content-['']" style={{ backgroundColor: 'var(--card)', borderColor: theme === 'light' ? '#000' : 'var(--border)' }}>
+                  {hour}:00
+                </td>
+                {daysOfCurrentWeek.map((day, dayIndex) => {
+                  const dayKey = format(day, 'yyyy-MM-dd');
+                  const plan = planMap.get(`${dayKey}#${hour}`);
+                  const isPartOfPreviousPlan = occupiedHoursMap.has(`${dayKey}#${hour}`);
+
+                  return (
+                    <ScheduleCell
+                      key={dayIndex}
+                      dayKey={dayKey}
+                      dayIndex={dayIndex}
+                      hour={hour}
+                      plan={plan}
+                      isPartOfPreviousPlan={isPartOfPreviousPlan}
+                      day={day}
+                      handleUnifiedClick={handleUnifiedClick}
+                      handlePasteTask={handlePasteTask}
+                      showPasteAction={pasteActionCell === `${dayKey}#${hour}`}
+                      handleShowPasteAction={setPasteActionCell}
+                      handleOpenEdit={handleOpenEdit}
+                      handlePlanClick={handlePlanClick}
+                      handlePlanPointerDown={handlePlanPointerDown}
+                      handlePlanPointerMove={handlePlanPointerMove}
+                      handlePlanPointerUp={handlePlanPointerUp}
+                      handlePlanTouchStart={handlePlanTouchStart}
+                      handlePlanTouchMove={handlePlanTouchMove}
+                      handlePlanTouchEnd={handlePlanTouchEnd}
+                      isDragging={draggingPlanId === plan?.id}
+                      isDropTarget={dragTarget?.day === dayKey && dragTarget.hour >= hour && dragTarget.hour < hour + (plan?.duration || 1)}
+                      dropTargetHour={dragTarget?.day === dayKey ? dragTarget.hour : null}
+                      t={t}
+                      boardOpacity={visibleBoardOpacity}
+                      quickEditEnabled={quickEditEnabled}
+                    />
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        )}
       </table>
       </div>
       {onCreateShare && <div

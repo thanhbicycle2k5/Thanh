@@ -75,6 +75,82 @@ export const getTopmostNonOverlappingPlans = (plans: Plan[]) => {
   });
 };
 
+export interface ProfessionalTaskLayout {
+  plan: Plan;
+  dayKey: string;
+  startMinute: number;
+  endMinute: number;
+  lane: number;
+  laneCount: number;
+}
+
+export const getProfessionalTaskLayouts = (plans: Plan[]): ProfessionalTaskLayout[] => {
+  const plansByDay = new Map<string, Plan[]>();
+  plans.forEach((plan) => {
+    const dayKey = getPlanLocalDateKey(plan.date);
+    if (!dayKey) return;
+    const dayPlans = plansByDay.get(dayKey) ?? [];
+    dayPlans.push(plan);
+    plansByDay.set(dayKey, dayPlans);
+  });
+
+  const layouts: ProfessionalTaskLayout[] = [];
+  plansByDay.forEach((dayPlans) => {
+    const intervals = dayPlans
+      .map((plan) => ({
+        plan,
+        dayKey: getPlanLocalDateKey(plan.date)!,
+        startMinute: plan.startHour * 60 + (plan.startMinute ?? 0),
+        endMinute: plan.startHour * 60 + (plan.startMinute ?? 0) + plan.duration * 60,
+      }))
+      .filter(({ startMinute, endMinute }) => Number.isFinite(startMinute)
+        && Number.isFinite(endMinute)
+        && endMinute > startMinute)
+      .sort((left, right) => left.startMinute - right.startMinute
+        || left.endMinute - right.endMinute
+        || left.plan.id.localeCompare(right.plan.id));
+
+    let overlappingGroup: typeof intervals = [];
+    let groupEndMinute = Number.NEGATIVE_INFINITY;
+
+    const flushGroup = () => {
+      const laneEnds: number[] = [];
+      const assignments = overlappingGroup.map((interval) => {
+        let lane = laneEnds.findIndex((endMinute) => endMinute <= interval.startMinute);
+        if (lane === -1) {
+          lane = laneEnds.length;
+          laneEnds.push(interval.endMinute);
+        } else {
+          laneEnds[lane] = interval.endMinute;
+        }
+        return { ...interval, lane };
+      });
+
+      assignments.forEach((assignment) => {
+        layouts.push({
+          ...assignment,
+          laneCount: laneEnds.length,
+        });
+      });
+      overlappingGroup = [];
+      groupEndMinute = Number.NEGATIVE_INFINITY;
+    };
+
+    intervals.forEach((interval) => {
+      if (overlappingGroup.length > 0 && interval.startMinute >= groupEndMinute) {
+        flushGroup();
+      }
+      overlappingGroup.push(interval);
+      groupEndMinute = Math.max(groupEndMinute, interval.endMinute);
+    });
+    flushGroup();
+  });
+
+  return layouts.sort((left, right) => left.startMinute - right.startMinute
+    || left.dayKey.localeCompare(right.dayKey)
+    || left.plan.id.localeCompare(right.plan.id));
+};
+
 export const getPlanEndDate = (plan: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'duration'>) => {
   const end = getPlanStartDate(plan);
   end.setHours(0, 0, 0, 0);
