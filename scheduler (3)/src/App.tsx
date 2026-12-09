@@ -28,7 +28,7 @@ import { getPlanStartDate, isPlanPastEndGracePeriod, isReminderStillRelevant } f
 import { calculatePomodoroRemainingSeconds, shouldStartPomodoroMusic } from './lib/pomodoro';
 import { calculateStreak, getCompletedDayKeys, getLocalDateKey, getPlanLocalDateKey, isPlanOnLocalDate } from './lib/streak';
 import { getSchedulyMessage, SchedulyStatus, getRandomPomodoroEncouragementMessage } from './lib/schedulyMessages';
-import { shouldShowCatNewsReminder } from './lib/catNewsReminder';
+import { CAT_NEWS_REMINDER_INTERVAL_MS, shouldShowCatNewsReminder } from './lib/catNewsReminder';
 import { healthTipsManager } from './lib/healthTips';
 import { requestUniversalNotificationPermission, registerNotificationWorker, cancelScheduledNotificationById, showImmediateNotification, buildNotificationTitle, buildNotificationBody, clearScheduledNotifications as clearAllWorkerNotifications, showNowNotification } from './lib/notification';
 import { CLOCK_TIMER_ID, getAlarmOccurrenceKey, isAlarmDueAt } from './lib/alarms';
@@ -95,7 +95,8 @@ import { ClockTimerTab } from './components/ClockTimerTab';
 import { SchedulyChat } from './components/SchedulyChat';
 import { NewsPanel } from './components/NewsPanel';
 import { getRandomCatQuote } from './data/catQuotes';
-import { getRandomNewsIntroduction, getRandomNewsReopenPrompt, getRandomNewsResumption } from './data/newsDialogues';
+import { getRandomCatGreeting } from './data/catGreetings';
+import { getRandomCatNewsReminder, getRandomNewsReopenPrompt, getRandomNewsResumption } from './data/newsDialogues';
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
 import { getLeaderboardPeriodStarting, getLeaderboardScore, LEADERBOARD_PERIODS, LeaderboardPeriod, rankLeaderboardEntries, LeaderboardEntry } from './lib/leaderboard';
@@ -131,6 +132,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 const LazyQuizGame = React.lazy(() => import('./components/QuizGame').then(({ QuizGame }) => ({ default: QuizGame })));
+const CAT_APP_VISITED_KEY = 'scheduly_cat_app_visited_v1';
 
 function WeekNoteEditor({ weekStart, initialNote, theme, placeholder, surfaceColor, onSave, btnSaveText, btnSavedText }: {
   weekStart: Date;
@@ -641,14 +643,16 @@ function PlannerApp() {
   const [streakSplash, setStreakSplash] = React.useState(false);
   const [catMoodOverride, setCatMoodOverride] = React.useState<CatMood | null>(null);
   const [speechBubble, setSpeechBubble] = React.useState<{ id: string; text: string; status: SchedulyStatus; resumeNews: boolean } | null>(null);
+  const speechBubbleRef = React.useRef(speechBubble);
   const catClickTimeoutRef = React.useRef<number | null>(null);
   const lastPomodoroMusicTrackRef = React.useRef<string | null>(null);
   const lastCatQuoteIdRef = React.useRef<number | undefined>(undefined);
-  const lastNewsIntroductionIdRef = React.useRef<number | undefined>(undefined);
+  const lastCatGreetingIdRef = React.useRef<number | undefined>(undefined);
+  const hasGreetedThisPageRef = React.useRef(false);
+  const pendingReturnGreetingRef = React.useRef(false);
   const lastNewsReopenPromptIdRef = React.useRef<number | undefined>(undefined);
   const lastNewsResumptionIdRef = React.useRef<number | undefined>(undefined);
-  const lastNewsReminderAtRef = React.useRef<number | null>(null);
-  const hasAnnouncedNewsRef = React.useRef(false);
+  const lastNewsReminderDialogueIdRef = React.useRef<number | undefined>(undefined);
   const [catPosition, setCatPosition] = React.useState<{ left: number; top: number } | null>(null);
   const [isSchedulyChatOpen, setIsSchedulyChatOpen] = React.useState(false);
   const [localAIStatus, setLocalAIStatus] = React.useState<'LOCAL_AI_AVAILABLE' | 'LOCAL_AI_MODEL_NOT_INSTALLED' | 'LOCAL_AI_UNAVAILABLE' | 'CHECKING'>('CHECKING');
@@ -2175,6 +2179,10 @@ function PlannerApp() {
     });
   }, []);
 
+  React.useEffect(() => {
+    speechBubbleRef.current = speechBubble;
+  }, [speechBubble]);
+
   const showSpeechBubbleText = React.useCallback((status: SchedulyStatus, taskName?: string, id?: string) => {
     const text = getSchedulyMessage(status, taskName, settingsRef.current.displayName);
     showCatSpeechBubble(text, status, id);
@@ -2184,10 +2192,15 @@ function PlannerApp() {
     showCatSpeechBubble(text, 'complete', `streak-${Date.now()}`);
   }, [showCatSpeechBubble]);
 
-  const showNewsIntroduction = React.useCallback(() => {
-    const dialogue = getRandomNewsIntroduction(lastNewsIntroductionIdRef.current);
-    lastNewsIntroductionIdRef.current = dialogue.id;
-    showCatSpeechBubble(dialogue.text, 'complete', `news-introduction-${Date.now()}`, false);
+  const showAppGreeting = React.useCallback((returning: boolean) => {
+    if (settingsRef.current.catEnabled === false || speechBubbleRef.current) return;
+    const greeting = getRandomCatGreeting(
+      settingsRef.current.displayName,
+      returning,
+      lastCatGreetingIdRef.current,
+    );
+    lastCatGreetingIdRef.current = greeting.id;
+    showCatSpeechBubble(greeting.text, 'complete', `cat-greeting-${greeting.id}-${Date.now()}`, false);
   }, [showCatSpeechBubble]);
 
   const handleNewsPanelDismiss = React.useCallback(() => {
@@ -2207,54 +2220,106 @@ function PlannerApp() {
   }, [settingsState.catEnabled]);
 
   React.useEffect(() => {
-    const newsEnabled = settingsState.catEnabled !== false && settingsState.catNewsEnabled !== false;
-    if (!newsEnabled) {
-      hasAnnouncedNewsRef.current = false;
-      return;
-    }
-    if (hasAnnouncedNewsRef.current) return;
+    if (
+      authLoading
+      || settingsState.catEnabled === false
+      || hasGreetedThisPageRef.current
+      || document.visibilityState !== 'visible'
+      || speechBubble
+    ) return;
 
-    hasAnnouncedNewsRef.current = true;
-    if (speechBubble) {
-      setSpeechBubble((current) => current ? { ...current, resumeNews: true } : current);
-      return;
+    let returning = false;
+    try {
+      returning = window.localStorage.getItem(CAT_APP_VISITED_KEY) === 'true';
+      window.localStorage.setItem(CAT_APP_VISITED_KEY, 'true');
+    } catch (error) {
+      console.warn('Unable to access the cat greeting visit marker:', error);
     }
-    showNewsIntroduction();
-  }, [settingsState.catEnabled, settingsState.catNewsEnabled, showNewsIntroduction, speechBubble]);
+
+    hasGreetedThisPageRef.current = true;
+    showAppGreeting(returning);
+  }, [authLoading, settingsState.catEnabled, showAppGreeting, speechBubble]);
+
+  React.useEffect(() => {
+    let wasHidden = document.visibilityState === 'hidden';
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true;
+        return;
+      }
+      if (!wasHidden) return;
+
+      wasHidden = false;
+      if (settingsRef.current.catEnabled === false) return;
+      if (speechBubbleRef.current) {
+        pendingReturnGreetingRef.current = true;
+        return;
+      }
+      showAppGreeting(true);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [showAppGreeting]);
+
+  React.useEffect(() => {
+    if (
+      !pendingReturnGreetingRef.current
+      || settingsState.catEnabled === false
+      || speechBubble
+      || document.visibilityState !== 'visible'
+    ) return;
+
+    pendingReturnGreetingRef.current = false;
+    showAppGreeting(true);
+  }, [settingsState.catEnabled, showAppGreeting, speechBubble]);
 
   React.useEffect(() => {
     if (
       settingsState.catEnabled === false
       || settingsState.catNewsEnabled !== false
-      || speechBubble
     ) return;
 
-    if (lastNewsReminderAtRef.current === null) {
-      try {
-        const storedTimestamp = window.localStorage.getItem('scheduly_cat_news_reminder_last_shown');
-        const parsedTimestamp = storedTimestamp === null ? null : Number(storedTimestamp);
-        lastNewsReminderAtRef.current = Number.isFinite(parsedTimestamp) ? parsedTimestamp : null;
-      } catch (error) {
-        console.warn('Unable to read the cat news reminder timestamp:', error);
+    let lastShownAt = Date.now();
+    let timer: number | null = null;
+    const showReminder = () => {
+      timer = null;
+      const now = Date.now();
+      if (!shouldShowCatNewsReminder(lastShownAt, now)) {
+        scheduleNextReminder();
+        return;
       }
-    }
 
-    const now = Date.now();
-    if (!shouldShowCatNewsReminder(lastNewsReminderAtRef.current, now)) return;
+      lastShownAt = now;
+      if (document.visibilityState === 'visible' && !speechBubbleRef.current) {
+        const dialogue = getRandomCatNewsReminder(lastNewsReminderDialogueIdRef.current);
+        lastNewsReminderDialogueIdRef.current = dialogue.id;
+        showCatSpeechBubble(dialogue.text, 'complete', `news-opt-in-reminder-${dialogue.id}-${now}`, false);
+      }
+      scheduleNextReminder();
+    };
+    const scheduleNextReminder = () => {
+      if (document.visibilityState !== 'visible') return;
+      timer = window.setTimeout(showReminder, CAT_NEWS_REMINDER_INTERVAL_MS);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (timer !== null) window.clearTimeout(timer);
+        timer = null;
+        return;
+      }
 
-    lastNewsReminderAtRef.current = now;
-    try {
-      window.localStorage.setItem('scheduly_cat_news_reminder_last_shown', String(now));
-    } catch (error) {
-      console.warn('Unable to save the cat news reminder timestamp:', error);
-    }
-    showCatSpeechBubble(
-      translations[settingsState.language].catNewsOptInReminder,
-      'complete',
-      `news-opt-in-reminder-${now}`,
-      false,
-    );
-  }, [settingsState.catEnabled, settingsState.catNewsEnabled, settingsState.language, showCatSpeechBubble, speechBubble]);
+      lastShownAt = Date.now();
+      scheduleNextReminder();
+    };
+
+    scheduleNextReminder();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [settingsState.catEnabled, settingsState.catNewsEnabled, showCatSpeechBubble]);
 
   const handleSpeechBubbleClose = React.useCallback(() => {
     if (

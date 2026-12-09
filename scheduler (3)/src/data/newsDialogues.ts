@@ -137,6 +137,39 @@ export const newsReopenPrompts = [
   'Lúc nào muốn xem tin trong nước hay quốc tế, nhấn biểu tượng cạnh mèo nhé.\nTap the icon beside the cat whenever you want local or global news.',
 ] as const;
 
+const newsReminderOpeners = [
+  { vi: 'Bạn muốn cùng mèo cập nhật tin mới không?', en: 'Would you like to catch up on the news with me?' },
+  { vi: 'Khi nào muốn khám phá thêm chuyện mới nhé,', en: 'Whenever you feel like exploring a few stories,' },
+  { vi: 'Mèo có thể cùng bạn xem những tin thú vị,', en: 'I can keep you company while you explore the news,' },
+  { vi: 'Nếu bạn muốn theo dõi thế giới hôm nay,', en: 'If you would like to see what is happening today,' },
+  { vi: 'Một chút tin mới có thể làm giờ nghỉ vui hơn,', en: 'A little news can make your break more interesting,' },
+  { vi: 'Bạn có thể mở cửa sổ nhỏ nhìn ra thế giới,', en: 'You can open a little window to the wider world,' },
+  { vi: 'Mèo luôn sẵn sàng chia sẻ vài câu chuyện mới,', en: 'I am always happy to share a few fresh stories,' },
+  { vi: 'Nếu bạn tò mò hôm nay có gì đang diễn ra,', en: 'If you are curious about what is happening today,' },
+  { vi: 'Lúc cần đổi gió, mình cùng xem bản tin nhé,', en: 'Whenever you want a change of pace, we can check the news,' },
+  { vi: 'Khi muốn cập nhật trong nước và quốc tế,', en: 'Whenever you want local and international updates,' },
+] as const;
+
+const newsReminderActions = [
+  { vi: 'vào Cài đặt → Chung → Mèo đồng hành → bật Bản tin nha.', en: 'go to Settings → General → Cat Companion → turn on News bulletin.' },
+  { vi: 'bạn mở Cài đặt → Chung → Mèo đồng hành rồi bật Bản tin nhé.', en: 'open Settings → General → Cat Companion, then enable News bulletin.' },
+  { vi: 'chỉ cần bật Bản tin trong Cài đặt → Chung → Mèo đồng hành.', en: 'just enable News bulletin in Settings → General → Cat Companion.' },
+  { vi: 'hãy ghé Cài đặt → Chung → Mèo đồng hành để bật Bản tin.', en: 'visit Settings → General → Cat Companion to switch on News bulletin.' },
+  { vi: 'mục Bản tin đang chờ bạn bật ở Cài đặt → Chung → Mèo đồng hành.', en: 'you will find News bulletin in Settings → General → Cat Companion.' },
+  { vi: 'bạn có thể bật tính năng này tại Cài đặt → Chung → Mèo đồng hành.', en: 'you can switch it on under Settings → General → Cat Companion.' },
+  { vi: 'đường dẫn là Cài đặt → Chung → Mèo đồng hành → Bản tin đó.', en: 'the path is Settings → General → Cat Companion → News bulletin.' },
+  { vi: 'thử vào Cài đặt → Chung → Mèo đồng hành rồi bật Bản tin nha.', en: 'try Settings → General → Cat Companion and turn on News bulletin.' },
+  { vi: 'chọn Bản tin trong phần Mèo đồng hành ở Cài đặt → Chung nhé.', en: 'choose News bulletin under Cat Companion in Settings → General.' },
+  { vi: 'mở Cài đặt → Chung → Mèo đồng hành, rồi chạm bật Bản tin nhé.', en: 'open Settings → General → Cat Companion, then switch on News bulletin.' },
+] as const;
+
+export const catNewsReminderDialogues = newsReminderOpeners.flatMap((opener, openerIndex) => (
+  newsReminderActions.map((action, actionIndex) => ({
+    id: openerIndex * newsReminderActions.length + actionIndex,
+    text: `${opener.vi} ${action.vi}\n${opener.en} ${action.en}`,
+  }))
+));
+
 function pickDialogue(lines: readonly string[], lastId?: number) {
   let id = Math.floor(Math.random() * lines.length);
   if (lines.length > 1 && id === lastId) id = (id + 1) % lines.length;
@@ -153,4 +186,10 @@ export function getRandomNewsResumption(lastId?: number) {
 
 export function getRandomNewsReopenPrompt(lastId?: number) {
   return pickDialogue(newsReopenPrompts, lastId);
+}
+
+export function getRandomCatNewsReminder(lastId?: number) {
+  const dialogue = catNewsReminderDialogues[Math.floor(Math.random() * catNewsReminderDialogues.length)];
+  if (dialogue.id !== lastId || catNewsReminderDialogues.length < 2) return dialogue;
+  return catNewsReminderDialogues[(dialogue.id + 1) % catNewsReminderDialogues.length];
 }

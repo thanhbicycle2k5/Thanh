@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  catNewsReminderDialogues,
+  getRandomCatNewsReminder,
   getRandomNewsIntroduction,
   getRandomNewsReopenPrompt,
   getRandomNewsResumption,
@@ -8,6 +10,20 @@ import {
   newsReopenPrompts,
   newsResumptions,
 } from './newsDialogues';
+
+test('news opt-in reminders provide varied bilingual paths to the setting', () => {
+  assert.ok(catNewsReminderDialogues.length >= 100);
+  assert.equal(new Set(catNewsReminderDialogues.map((dialogue) => dialogue.text)).size, catNewsReminderDialogues.length);
+  assert.ok(catNewsReminderDialogues.every((dialogue) => (
+    dialogue.text.includes('Cài đặt')
+    && dialogue.text.includes('Settings')
+    && dialogue.text.includes('Mèo đồng hành')
+    && dialogue.text.includes('Cat Companion')
+  )));
+
+  const first = getRandomCatNewsReminder();
+  assert.notEqual(getRandomCatNewsReminder(first.id).id, first.id);
+});
 
 test('news introductions and resumptions provide at least 50 bilingual dialogues each', () => {
   assert.ok(newsIntroductions.length >= 50);
