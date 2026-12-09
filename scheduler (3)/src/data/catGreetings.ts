@@ -3,6 +3,15 @@ export interface CatGreeting {
   text: string;
 }
 
+export const CAT_GREETING_COOLDOWN_MS = 60 * 60 * 1000;
+
+export function shouldShowCatGreeting(lastShownAt: number | null, now: number): boolean {
+  return lastShownAt === null
+    || !Number.isFinite(lastShownAt)
+    || !Number.isFinite(now)
+    || now - lastShownAt >= CAT_GREETING_COOLDOWN_MS;
+}
+
 const greetingOpeners = [
   {
     welcomeVi: 'Chào {name}, mình rất vui được gặp bạn hôm nay!',

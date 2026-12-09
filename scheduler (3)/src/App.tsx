@@ -95,7 +95,7 @@ import { ClockTimerTab } from './components/ClockTimerTab';
 import { SchedulyChat } from './components/SchedulyChat';
 import { NewsPanel } from './components/NewsPanel';
 import { getRandomCatQuote } from './data/catQuotes';
-import { getRandomCatGreeting } from './data/catGreetings';
+import { getRandomCatGreeting, shouldShowCatGreeting } from './data/catGreetings';
 import { getRandomCatNewsReminder, getRandomNewsReopenPrompt, getRandomNewsResumption } from './data/newsDialogues';
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
@@ -133,6 +133,7 @@ import {
 
 const LazyQuizGame = React.lazy(() => import('./components/QuizGame').then(({ QuizGame }) => ({ default: QuizGame })));
 const CAT_APP_VISITED_KEY = 'scheduly_cat_app_visited_v1';
+const CAT_LAST_GREETING_AT_KEY = 'scheduly_cat_last_greeting_at_v1';
 
 function WeekNoteEditor({ weekStart, initialNote, theme, placeholder, surfaceColor, onSave, btnSaveText, btnSavedText }: {
   weekStart: Date;
@@ -648,6 +649,8 @@ function PlannerApp() {
   const lastPomodoroMusicTrackRef = React.useRef<string | null>(null);
   const lastCatQuoteIdRef = React.useRef<number | undefined>(undefined);
   const lastCatGreetingIdRef = React.useRef<number | undefined>(undefined);
+  const lastCatGreetingAtRef = React.useRef<number | null>(null);
+  const hasLoadedCatGreetingAtRef = React.useRef(false);
   const hasGreetedThisPageRef = React.useRef(false);
   const pendingReturnGreetingRef = React.useRef(false);
   const lastNewsReopenPromptIdRef = React.useRef<number | undefined>(undefined);
@@ -2194,13 +2197,37 @@ function PlannerApp() {
 
   const showAppGreeting = React.useCallback((returning: boolean) => {
     if (settingsRef.current.catEnabled === false || speechBubbleRef.current) return;
+    if (!hasLoadedCatGreetingAtRef.current) {
+      try {
+        const savedTimestamp = window.localStorage.getItem(CAT_LAST_GREETING_AT_KEY);
+        const parsedTimestamp = savedTimestamp === null ? null : Number(savedTimestamp);
+        lastCatGreetingAtRef.current = Number.isFinite(parsedTimestamp) ? parsedTimestamp : null;
+      } catch (error) {
+        console.warn('Unable to read the cat greeting timestamp:', error);
+      }
+      hasLoadedCatGreetingAtRef.current = true;
+    }
+
+    const now = Date.now();
+    if (
+      returning
+      && !shouldShowCatGreeting(lastCatGreetingAtRef.current, now)
+    ) return;
+
     const greeting = getRandomCatGreeting(
       settingsRef.current.displayName,
       returning,
       lastCatGreetingIdRef.current,
     );
     lastCatGreetingIdRef.current = greeting.id;
-    showCatSpeechBubble(greeting.text, 'complete', `cat-greeting-${greeting.id}-${Date.now()}`, false);
+    lastCatGreetingAtRef.current = now;
+    try {
+      window.localStorage.setItem(CAT_APP_VISITED_KEY, 'true');
+      window.localStorage.setItem(CAT_LAST_GREETING_AT_KEY, String(now));
+    } catch (error) {
+      console.warn('Unable to save the cat greeting timestamp:', error);
+    }
+    showCatSpeechBubble(greeting.text, 'complete', `cat-greeting-${greeting.id}-${now}`, false);
   }, [showCatSpeechBubble]);
 
   const handleNewsPanelDismiss = React.useCallback(() => {
@@ -2231,7 +2258,6 @@ function PlannerApp() {
     let returning = false;
     try {
       returning = window.localStorage.getItem(CAT_APP_VISITED_KEY) === 'true';
-      window.localStorage.setItem(CAT_APP_VISITED_KEY, 'true');
     } catch (error) {
       console.warn('Unable to access the cat greeting visit marker:', error);
     }

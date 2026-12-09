@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { catReturnDialogues, catWelcomeDialogues, getRandomCatGreeting } from './catGreetings';
+import {
+  CAT_GREETING_COOLDOWN_MS,
+  catReturnDialogues,
+  catWelcomeDialogues,
+  getRandomCatGreeting,
+  shouldShowCatGreeting,
+} from './catGreetings';
+
+test('return greetings are limited to once per hour', () => {
+  const lastShownAt = 1_000_000;
+
+  assert.equal(shouldShowCatGreeting(lastShownAt, lastShownAt + CAT_GREETING_COOLDOWN_MS - 1), false);
+  assert.equal(shouldShowCatGreeting(lastShownAt, lastShownAt + CAT_GREETING_COOLDOWN_MS), true);
+});
 
 test('welcome and return dialogue pools contain hundreds of unique bilingual greetings', () => {
   for (const dialogues of [catWelcomeDialogues, catReturnDialogues]) {
