@@ -262,7 +262,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         for (let index = 0; index < starsPerChunk; index++) {
           positions[index * 3] = (random() - 0.5) * 1500;
           positions[index * 3 + 1] = (random() - 0.5) * 900;
-          positions[index * 3 + 2] = -random() * STAR_CHUNK_DEPTH;
+          positions[index * 3 + 2] = (random() - 0.5) * STAR_CHUNK_DEPTH;
           const tint = random();
           colors[index * 3] = 0.64 + tint * 0.33;
           colors[index * 3 + 1] = 0.72 + random() * 0.25;
