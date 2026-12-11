@@ -378,6 +378,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const [sceneReady, setSceneReady] = React.useState(false);
   const [sceneError, setSceneError] = React.useState(false);
   const [ambientEnabled, setAmbientEnabled] = React.useState(true);
+  const [ambientAudioError, setAmbientAudioError] = React.useState(false);
   const [pomodoroPanelOpen, setPomodoroPanelOpen] = React.useState(false);
 
   React.useEffect(() => {
@@ -395,6 +396,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioContextConstructor) {
         setAmbientEnabled(false);
+        setAmbientAudioError(true);
         return;
       }
 
@@ -402,6 +404,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         audioContext = new AudioContextConstructor();
       } catch {
         setAmbientEnabled(false);
+        setAmbientAudioError(true);
         return;
       }
       audioContextRef.current = audioContext;
@@ -471,6 +474,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       await audioContext.resume();
       if (audioContext.state !== 'running') {
         setAmbientEnabled(false);
+        setAmbientAudioError(true);
         return;
       }
       const masterGain = ambientGainRef.current;
@@ -480,12 +484,13 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       }
     } catch {
       setAmbientEnabled(false);
+      setAmbientAudioError(true);
     }
   }, []);
 
   React.useEffect(() => {
     if (ambientEnabled) {
-      void startAmbientAudio();
+      void startAmbientAudio().catch(() => setAmbientEnabled(false));
       return;
     }
     const audioContext = audioContextRef.current;
@@ -1195,12 +1200,20 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-white hover:bg-white/10 hover:text-white"
-              onClick={() => {
-                if (ambientEnabled && (!audioContextRef.current || audioContextRef.current.state !== 'running')) {
-                  void startAmbientAudio();
-                } else {
-                  setAmbientEnabled((enabled) => !enabled);
+              onClick={async () => {
+                if (!ambientEnabled) {
+                  setAmbientAudioError(false);
+                  setAmbientEnabled(true);
+                  await startAmbientAudio();
+                  return;
                 }
+
+                if (!audioContextRef.current || audioContextRef.current.state !== 'running') {
+                  await startAmbientAudio();
+                  return;
+                }
+
+                setAmbientEnabled(false);
               }}
               aria-label={labels.ambientSound}
               aria-pressed={ambientEnabled}
