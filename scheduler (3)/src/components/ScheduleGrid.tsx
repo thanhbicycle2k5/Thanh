@@ -429,7 +429,58 @@ function ScheduleGridComponent({
       return 'hourly';
     }
   });
+  const [isScheduleModeVisible, setIsScheduleModeVisible] = React.useState(true);
   const [currentTime, setCurrentTime] = React.useState(() => new Date());
+
+  React.useEffect(() => {
+    const mainScrollContainer = document.getElementById('main-scroll-container');
+    if (!mainScrollContainer) return;
+
+    let previousScrollTop = mainScrollContainer.scrollTop;
+    let scrollDirection = 0;
+    let accumulatedScroll = 0;
+    let modeVisible = true;
+    const handleScroll = () => {
+      const currentScrollTop = mainScrollContainer.scrollTop;
+      if (window.innerWidth >= 768 || currentScrollTop <= 8) {
+        modeVisible = true;
+        accumulatedScroll = 0;
+        scrollDirection = 0;
+        setIsScheduleModeVisible(true);
+      } else {
+        const scrollDelta = currentScrollTop - previousScrollTop;
+        const nextDirection = Math.sign(scrollDelta);
+        if (nextDirection !== 0) {
+          if (nextDirection !== scrollDirection) accumulatedScroll = 0;
+          scrollDirection = nextDirection;
+          accumulatedScroll += Math.abs(scrollDelta);
+
+          if (nextDirection > 0 && accumulatedScroll >= 20 && modeVisible) {
+            modeVisible = false;
+            setIsScheduleModeVisible(false);
+            accumulatedScroll = 0;
+          }
+        }
+      }
+      previousScrollTop = currentScrollTop;
+    };
+    const handleResize = () => {
+      previousScrollTop = mainScrollContainer.scrollTop;
+      accumulatedScroll = 0;
+      scrollDirection = 0;
+      if (window.innerWidth >= 768) {
+        modeVisible = true;
+        setIsScheduleModeVisible(true);
+      }
+    };
+
+    mainScrollContainer.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleResize);
+    return () => {
+      mainScrollContainer.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, []);
 
   React.useEffect(() => {
     try {
@@ -1511,9 +1562,18 @@ function ScheduleGridComponent({
       style={{ backgroundColor: 'transparent' }}
     >
       <div
-        className="sticky top-0 z-[70] isolate overflow-hidden rounded-none border-b border-border bg-card shadow-sm"
+        className="sticky top-0 z-[70] isolate overflow-hidden rounded-none border-b border-border bg-card shadow-sm md:overflow-visible"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5">
+        <div
+          aria-hidden={!isScheduleModeVisible}
+          inert={!isScheduleModeVisible}
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5 transition-[max-height,opacity,padding] duration-200 ease-out md:absolute md:-top-20 md:right-0 md:z-[71] md:w-max md:max-w-full md:flex-nowrap md:rounded-md md:border md:bg-card/95 md:px-2 md:py-1.5 md:shadow-sm md:max-h-none md:opacity-100",
+            isScheduleModeVisible
+              ? "max-h-12 opacity-100"
+              : "max-h-0 overflow-hidden border-b-0 px-2 py-0 opacity-0 md:overflow-visible md:border-b md:px-2 md:py-1.5"
+          )}
+        >
           <span className="text-[10px] font-semibold text-muted-foreground">{t('scheduleViewMode')}</span>
           <div role="group" aria-label={t('scheduleViewMode')} className="flex items-center gap-1">
             <Button
