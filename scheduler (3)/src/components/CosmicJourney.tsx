@@ -33,7 +33,6 @@ interface CosmicJourneyProps {
   pomodoroHasStarted: boolean;
   pomodoroSecondsLeft: number;
   pomodoroMode: CosmicPomodoroMode;
-  pomodoroSoundEnabled: boolean;
   onTogglePomodoro: () => void;
   onResetPomodoro: () => void;
   onSwitchPomodoroMode: (mode: CosmicPomodoroMode) => void;
@@ -298,7 +297,7 @@ const nebulaFragmentShader = `
   }
 `;
 
-export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language, pomodoroRunning, pomodoroHasStarted, pomodoroSecondsLeft, pomodoroMode, pomodoroSoundEnabled, onTogglePomodoro, onResetPomodoro, onSwitchPomodoroMode, onClose }: CosmicJourneyProps) {
+export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language, pomodoroRunning, pomodoroHasStarted, pomodoroSecondsLeft, pomodoroMode, onTogglePomodoro, onResetPomodoro, onSwitchPomodoroMode, onClose }: CosmicJourneyProps) {
   const isVietnamese = language === 'vi';
   const labels = isVietnamese
     ? {
@@ -392,12 +391,8 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     const masterGain = ambientGainRef.current;
     if (!audioContext || !masterGain) return;
     masterGain.gain.cancelScheduledValues(audioContext.currentTime);
-    if (ambientEnabled && !(pomodoroRunning && pomodoroSoundEnabled)) {
-      masterGain.gain.setTargetAtTime(0.1, audioContext.currentTime, 0.55);
-    } else {
-      masterGain.gain.setTargetAtTime(0, audioContext.currentTime, 0.35);
-    }
-  }, [ambientEnabled, pomodoroRunning, pomodoroSoundEnabled]);
+    masterGain.gain.setTargetAtTime(ambientEnabled ? 0.1 : 0, audioContext.currentTime, 0.55);
+  }, [ambientEnabled]);
 
   const startAmbientAudio = React.useCallback(async () => {
     let audioContext = audioContextRef.current;

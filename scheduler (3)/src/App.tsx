@@ -947,6 +947,37 @@ function PlannerApp() {
     setIsMusicPlaying(false);
     persistMusicState(selectedMusicId, musicPlaybackMode, false);
   };
+
+  const toggleCosmicPomodoro = () => {
+    if (pomodoroRunning) {
+      if (pomodoroDeadline !== null) {
+        setPomodoroSecondsLeft(calculatePomodoroRemainingSeconds(pomodoroDeadline, Date.now()));
+      }
+      setPomodoroRunning(false);
+      setPomodoroDeadline(null);
+      return;
+    }
+    const remainingSeconds = Math.max(1, pomodoroSecondsLeft || POMODORO_DURATIONS[pomodoroMode]);
+    setPomodoroSecondsLeft(remainingSeconds);
+    setPomodoroDeadline(Date.now() + remainingSeconds * 1000);
+    setPomodoroRunning(true);
+    setPomodoroHasStarted(true);
+  };
+
+  const resetCosmicPomodoro = () => {
+    setPomodoroRunning(false);
+    setPomodoroDeadline(null);
+    setPomodoroSecondsLeft(POMODORO_DURATIONS[pomodoroMode]);
+    setPomodoroHasStarted(false);
+  };
+
+  const switchCosmicPomodoroMode = (mode: PomodoroMode) => {
+    setPomodoroMode(mode);
+    setPomodoroSecondsLeft(POMODORO_DURATIONS[mode]);
+    setPomodoroDeadline(null);
+    setPomodoroRunning(false);
+    setPomodoroHasStarted(false);
+  };
   const switchPomodoroMode = (mode: PomodoroMode) => {
     setPomodoroMode(mode);
     setPomodoroSecondsLeft(POMODORO_DURATIONS[mode]);
@@ -1383,6 +1414,7 @@ function PlannerApp() {
   }, [ensureYouTubeApi, getYouTubeConfig, handleYouTubeEnded, handleUpdateSettings, musicPlaybackMode, persistMusicState, playlistTracks, settingsState.musicEnabled, settingsState.musicVolume, stopAudioPlayback, stopYoutubePlayer]);
 
   React.useEffect(() => {
+    if (isCosmicOpen) return;
     const trackId = selectedMusicId ?? playlistTracks[0]?.id;
     if (!shouldStartPomodoroMusic({
       pomodoroRunning,
@@ -1399,7 +1431,7 @@ function PlannerApp() {
     }
     lastPomodoroMusicTrackRef.current = trackId;
     void playTrack(trackId, true, true);
-  }, [handleUpdateSettings, isMusicPlaying, playlistTracks, playTrack, pomodoroRunning, pomodoroSoundEnabled, selectedMusicId, settingsState.musicEnabled]);
+  }, [handleUpdateSettings, isCosmicOpen, isMusicPlaying, playlistTracks, playTrack, pomodoroRunning, pomodoroSoundEnabled, selectedMusicId, settingsState.musicEnabled]);
 
   React.useEffect(() => {
     if (!audioRef.current) return;
@@ -1410,6 +1442,15 @@ function PlannerApp() {
       });
     }
   }, [settingsState.musicVolume, selectedMusicId, settingsState.musicEnabled, isMusicPlaying]);
+
+  React.useEffect(() => {
+    if (isCosmicOpen) {
+      stopAudioPlayback();
+      stopYoutubePlayer();
+      setIsMusicPlaying(false);
+      persistMusicState(selectedMusicId, musicPlaybackMode, false);
+    }
+  }, [isCosmicOpen, musicPlaybackMode, persistMusicState, selectedMusicId, stopAudioPlayback, stopYoutubePlayer]);
 
   React.useEffect(() => {
     if (!settingsState.musicEnabled) {
@@ -5496,10 +5537,9 @@ function PlannerApp() {
             pomodoroHasStarted={pomodoroHasStarted}
             pomodoroSecondsLeft={pomodoroSecondsLeft}
             pomodoroMode={pomodoroMode}
-            pomodoroSoundEnabled={pomodoroSoundEnabled}
-            onTogglePomodoro={togglePomodoro}
-            onResetPomodoro={resetPomodoro}
-            onSwitchPomodoroMode={switchPomodoroMode}
+            onTogglePomodoro={toggleCosmicPomodoro}
+            onResetPomodoro={resetCosmicPomodoro}
+            onSwitchPomodoroMode={switchCosmicPomodoroMode}
             onClose={closeCosmicJourney}
           />
         </React.Suspense>
