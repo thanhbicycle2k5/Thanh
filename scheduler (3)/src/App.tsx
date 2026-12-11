@@ -102,7 +102,7 @@ import { getRandomCatNewsReminder, getRandomNewsReopenPrompt, getRandomNewsResum
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
 import { getLeaderboardPeriodStarting, getLeaderboardScore, LEADERBOARD_PERIODS, LeaderboardPeriod, rankLeaderboardEntries, LeaderboardEntry } from './lib/leaderboard';
-import { countUnlockedStars, getCatLevel, getCatLevelProgress } from './lib/cosmicProgress';
+import { countUnlockedStars, getCatLevel, getCatLevelProgress, getStarName } from './lib/cosmicProgress';
 
 import { 
   Dialog,
@@ -507,6 +507,8 @@ function PlannerApp() {
   const [isLeaderboardOpen, setIsLeaderboardOpen] = React.useState(false);
   const [isQuizOpen, setIsQuizOpen] = React.useState(false);
   const [isCosmicOpen, setIsCosmicOpen] = React.useState(false);
+  const [isStarCollectionOpen, setIsStarCollectionOpen] = React.useState(false);
+  const [visibleStarCount, setVisibleStarCount] = React.useState(50);
   const closeCosmicJourney = React.useCallback(() => setIsCosmicOpen(false), []);
   const [openWeekPopoverKey, setOpenWeekPopoverKey] = React.useState<string | null>(null);
   const [isOnline, setIsOnline] = React.useState(navigator.onLine);
@@ -3351,6 +3353,10 @@ function PlannerApp() {
   const cosmicStarCount = Math.min(999_999, Math.max(settingsState.cosmicStarsEarned ?? 0, planStarCount));
   const catLevel = getCatLevel(cosmicStarCount);
   const catLevelProgress = getCatLevelProgress(cosmicStarCount);
+  const visibleStarIds = Array.from(
+    { length: Math.min(cosmicStarCount, visibleStarCount) },
+    (_, index) => cosmicStarCount - index,
+  );
   const weeklyProgressPercent = totalPlansCount > 0
     ? Math.round((completedPlansCount / totalPlansCount) * 100)
     : 0;
@@ -4625,9 +4631,14 @@ function PlannerApp() {
                 <button
                   type="button"
                   className="mb-1 ml-auto flex items-center gap-1 rounded-full border border-amber-200/30 bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-amber-100 shadow-lg"
-                  onClick={() => setIsCosmicOpen(true)}
-                  aria-label={settingsState.language === 'vi' ? `Cấp mèo ${catLevel}, mở vũ trụ` : `Cat level ${catLevel}, open universe`}
+                  onClick={() => {
+                    setVisibleStarCount(50);
+                    setIsStarCollectionOpen(true);
+                  }}
+                  aria-label={settingsState.language === 'vi' ? `Cấp mèo ${catLevel}, xem sao đã nhận` : `Cat level ${catLevel}, view earned stars`}
                   title={settingsState.language === 'vi' ? 'Cấp mèo' : 'Cat level'}
+                  aria-haspopup="dialog"
+                  aria-expanded={isStarCollectionOpen}
                 >
                   <Sparkles className="h-3 w-3" />Lv. {catLevel}
                 </button>
@@ -4691,6 +4702,45 @@ function PlannerApp() {
           onClose={() => setStreakSplash(false)}
         />
       )}
+
+      <Dialog open={isStarCollectionOpen} onOpenChange={setIsStarCollectionOpen}>
+        {isStarCollectionOpen && <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-amber-400" />
+              {settingsState.language === 'vi' ? 'Bộ sưu tập sao' : 'Star collection'}
+            </DialogTitle>
+            <DialogDescription>
+              {settingsState.language === 'vi'
+                ? `Mèo cấp ${catLevel} · ${cosmicStarCount.toLocaleString()} sao đã nhận`
+                : `Cat level ${catLevel} · ${cosmicStarCount.toLocaleString()} stars earned`}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[min(55vh,26rem)] space-y-1 overflow-y-auto overscroll-contain pr-1">
+            {visibleStarIds.length > 0 ? visibleStarIds.map((starId) => (
+              <div key={starId} className="flex min-h-10 items-center gap-2 rounded-md border border-border/70 bg-muted/25 px-3 py-2 text-sm">
+                <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
+                <span className="w-16 shrink-0 font-mono text-xs text-muted-foreground">#{starId}</span>
+                <span className="min-w-0 truncate font-medium">{getStarName(starId)}</span>
+              </div>
+            )) : (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                {settingsState.language === 'vi' ? 'Chưa có sao nào được nhận.' : 'No stars earned yet.'}
+              </p>
+            )}
+          </div>
+          {visibleStarCount < cosmicStarCount && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={() => setVisibleStarCount((count) => count + 50)}
+            >
+              {settingsState.language === 'vi' ? 'Xem thêm 50 sao' : 'Show 50 more stars'}
+            </Button>
+          )}
+        </DialogContent>}
+      </Dialog>
 
       <Dialog open={isSearchOpen} onOpenChange={setIsSearchOpen}>
         {isSearchOpen && <DialogContent className="max-w-xl">
