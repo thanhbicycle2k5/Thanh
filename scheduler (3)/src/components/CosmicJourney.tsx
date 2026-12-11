@@ -11,6 +11,8 @@ import {
   Plus,
   Sparkles,
   X,
+  Volume2,
+  VolumeX,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -306,6 +308,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         moveDown: 'Xuống thấp',
         zoomIn: 'Phóng to',
         zoomOut: 'Thu nhỏ',
+        ambientSound: 'Âm thanh vũ trụ',
         loading: 'Đang khởi tạo vũ trụ',
         sceneError: 'Không thể khởi tạo chế độ 3D trên thiết bị này.',
       }
@@ -328,6 +331,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         moveDown: 'Move down',
         zoomIn: 'Zoom in',
         zoomOut: 'Zoom out',
+        ambientSound: 'Ambient space sound',
         loading: 'Preparing the universe',
         sceneError: '3D mode could not start on this device.',
       };
@@ -338,6 +342,10 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const cameraRef = React.useRef<THREE.PerspectiveCamera | null>(null);
   const planetLabelRefs = React.useRef(new Map<string, HTMLDivElement>());
   const sunLabelRef = React.useRef<HTMLDivElement>(null);
+  const audioContextRef = React.useRef<AudioContext | null>(null);
+  const ambientGainRef = React.useRef<GainNode | null>(null);
+  const ambientSourcesRef = React.useRef<AudioScheduledSourceNode[]>([]);
+  const audioSuspendTimeoutRef = React.useRef<number | null>(null);
   const unlockedStarsRef = React.useRef(unlockedStars);
   const pointerRef = React.useRef({ x: 0, y: 0, down: false, lastX: 0, lastY: 0, moved: false });
   const hoveredRef = React.useRef<HoveredStar | null>(null);
@@ -348,6 +356,127 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const [hoveredStar, setHoveredStar] = React.useState<HoveredStar | null>(null);
   const [sceneReady, setSceneReady] = React.useState(false);
   const [sceneError, setSceneError] = React.useState(false);
+  const [ambientEnabled, setAmbientEnabled] = React.useState(true);
+
+  const startAmbientAudio = React.useCallback(async () => {
+    let audioContext = audioContextRef.current;
+    if (!audioContext) {
+      const AudioContextConstructor = window.AudioContext
+        ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioContextConstructor) {
+        setAmbientEnabled(false);
+        return;
+      }
+
+      try {
+        audioContext = new AudioContextConstructor();
+      } catch {
+        setAmbientEnabled(false);
+        return;
+      }
+      audioContextRef.current = audioContext;
+      const masterGain = audioContext.createGain();
+      masterGain.gain.value = 0;
+      masterGain.connect(audioContext.destination);
+      ambientGainRef.current = masterGain;
+
+      const createDrone = (frequency: number, volume: number, pan: number, type: OscillatorType) => {
+        const oscillator = audioContext!.createOscillator();
+        const gain = audioContext!.createGain();
+        oscillator.type = type;
+        oscillator.frequency.value = frequency;
+        gain.gain.value = volume;
+        oscillator.connect(gain);
+        if (typeof audioContext!.createStereoPanner === 'function') {
+          const panner = audioContext!.createStereoPanner();
+          panner.pan.value = pan;
+          gain.connect(panner);
+          panner.connect(masterGain);
+        } else {
+          gain.connect(masterGain);
+        }
+        oscillator.start();
+        ambientSourcesRef.current.push(oscillator);
+      };
+
+      createDrone(55, 0.16, -0.3, 'sine');
+      createDrone(82.41, 0.055, 0.3, 'triangle');
+      createDrone(110, 0.025, 0, 'sine');
+
+      const noiseBuffer = audioContext.createBuffer(1, audioContext.sampleRate * 2, audioContext.sampleRate);
+      const noiseData = noiseBuffer.getChannelData(0);
+      let brownNoise = 0;
+      for (let index = 0; index < noiseData.length; index++) {
+        brownNoise = (brownNoise + (Math.random() * 2 - 1) * 0.018) / 1.018;
+        noiseData[index] = brownNoise * 3.5;
+      }
+      const noiseSource = audioContext.createBufferSource();
+      const noiseFilter = audioContext.createBiquadFilter();
+      const noiseGain = audioContext.createGain();
+      const filterLfo = audioContext.createOscillator();
+      const filterLfoGain = audioContext.createGain();
+      noiseSource.buffer = noiseBuffer;
+      noiseSource.loop = true;
+      noiseFilter.type = 'lowpass';
+      noiseFilter.frequency.value = 460;
+      noiseFilter.Q.value = 0.45;
+      noiseGain.gain.value = 0.16;
+      filterLfo.frequency.value = 0.055;
+      filterLfoGain.gain.value = 115;
+      filterLfo.connect(filterLfoGain);
+      filterLfoGain.connect(noiseFilter.frequency);
+      noiseSource.connect(noiseFilter);
+      noiseFilter.connect(noiseGain);
+      noiseGain.connect(masterGain);
+      noiseSource.start();
+      filterLfo.start();
+      ambientSourcesRef.current.push(noiseSource, filterLfo);
+    }
+
+    if (audioSuspendTimeoutRef.current !== null) {
+      window.clearTimeout(audioSuspendTimeoutRef.current);
+      audioSuspendTimeoutRef.current = null;
+    }
+    try {
+      await audioContext.resume();
+      if (audioContext.state !== 'running') {
+        setAmbientEnabled(false);
+        return;
+      }
+      const masterGain = ambientGainRef.current;
+      if (masterGain) {
+        masterGain.gain.cancelScheduledValues(audioContext.currentTime);
+        masterGain.gain.setTargetAtTime(0.1, audioContext.currentTime, 0.7);
+      }
+    } catch {
+      setAmbientEnabled(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (ambientEnabled) {
+      void startAmbientAudio();
+      return;
+    }
+    const audioContext = audioContextRef.current;
+    const masterGain = ambientGainRef.current;
+    if (!audioContext || !masterGain) return;
+    masterGain.gain.setTargetAtTime(0, audioContext.currentTime, 0.35);
+    audioSuspendTimeoutRef.current = window.setTimeout(() => {
+      void audioContext.suspend();
+      audioSuspendTimeoutRef.current = null;
+    }, 1800);
+  }, [ambientEnabled, startAmbientAudio]);
+
+  React.useEffect(() => () => {
+    if (audioSuspendTimeoutRef.current !== null) window.clearTimeout(audioSuspendTimeoutRef.current);
+    ambientSourcesRef.current.forEach((source) => {
+      try { source.stop(); } catch { /* Source may already have stopped. */ }
+    });
+    void audioContextRef.current?.close();
+    audioContextRef.current = null;
+    ambientSourcesRef.current = [];
+  }, []);
 
   React.useEffect(() => {
     unlockedStarsRef.current = unlockedStars;
@@ -980,6 +1109,24 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
             <span />
           </div>
           <div className="flex flex-col gap-1 rounded-xl border border-white/15 bg-[#080d25]/75 p-1 backdrop-blur-md">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-white hover:bg-white/10 hover:text-white"
+              onClick={() => {
+                if (ambientEnabled && (!audioContextRef.current || audioContextRef.current.state !== 'running')) {
+                  void startAmbientAudio();
+                } else {
+                  setAmbientEnabled((enabled) => !enabled);
+                }
+              }}
+              aria-label={labels.ambientSound}
+              aria-pressed={ambientEnabled}
+              title={labels.ambientSound}
+            >
+              {ambientEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </Button>
             <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-white hover:bg-white/10 hover:text-white" onClick={() => zoom(-6)} aria-label={labels.zoomIn} title={labels.zoomIn}><ZoomIn className="h-4 w-4" /></Button>
             <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-white hover:bg-white/10 hover:text-white" onClick={() => zoom(6)} aria-label={labels.zoomOut} title={labels.zoomOut}><ZoomOut className="h-4 w-4" /></Button>
           </div>
