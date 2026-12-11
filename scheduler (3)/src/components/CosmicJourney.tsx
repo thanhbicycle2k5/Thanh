@@ -50,6 +50,179 @@ const getRandom = (seed: number) => {
   };
 };
 
+type PlanetKind = 'earth' | 'rocky' | 'gas' | 'ice' | 'sun';
+
+interface PlanetConfig {
+  id: string;
+  nameVi: string;
+  nameEn: string;
+  radius: number;
+  size: number;
+  color: string;
+  speed: number;
+  spin: number;
+  tilt: number;
+  phase: number;
+  kind: PlanetKind;
+  ring?: boolean;
+}
+
+const SOLAR_BODIES: PlanetConfig[] = [
+  { id: 'mercury', nameVi: 'Sao Thủy', nameEn: 'Mercury', radius: 88, size: 5, color: '#aaa69c', speed: 0.34, spin: 0.35, tilt: 0.08, phase: 0.3, kind: 'rocky' },
+  { id: 'venus', nameVi: 'Sao Kim', nameEn: 'Venus', radius: 132, size: 8, color: '#dfb679', speed: 0.25, spin: 0.22, tilt: -0.12, phase: 1.8, kind: 'rocky' },
+  { id: 'earth', nameVi: 'Trái Đất', nameEn: 'Earth', radius: 184, size: 10, color: '#58aee8', speed: 0.18, spin: 0.62, tilt: 0.04, phase: 3.2, kind: 'earth' },
+  { id: 'mars', nameVi: 'Sao Hỏa', nameEn: 'Mars', radius: 244, size: 7, color: '#d97455', speed: 0.14, spin: 0.48, tilt: 0.17, phase: 4.5, kind: 'rocky' },
+  { id: 'jupiter', nameVi: 'Sao Mộc', nameEn: 'Jupiter', radius: 334, size: 26, color: '#d5a77e', speed: 0.095, spin: 0.78, tilt: -0.08, phase: 2.4, kind: 'gas' },
+  { id: 'saturn', nameVi: 'Sao Thổ', nameEn: 'Saturn', radius: 430, size: 21, color: '#e5c994', speed: 0.072, spin: 0.65, tilt: 0.13, phase: 5.2, kind: 'gas', ring: true },
+  { id: 'uranus', nameVi: 'Sao Thiên Vương', nameEn: 'Uranus', radius: 526, size: 16, color: '#8dd8d8', speed: 0.054, spin: 0.38, tilt: -0.25, phase: 0.95, kind: 'ice' },
+  { id: 'neptune', nameVi: 'Sao Hải Vương', nameEn: 'Neptune', radius: 620, size: 16, color: '#5579e8', speed: 0.041, spin: 0.42, tilt: 0.22, phase: 3.8, kind: 'ice' },
+];
+const SUN_BODY: PlanetConfig = {
+  id: 'sun', nameVi: 'Mặt Trời', nameEn: 'Sun', radius: 0, size: 42, color: '#ffb52e',
+  speed: 0, spin: 0.12, tilt: 0, phase: 0, kind: 'sun',
+};
+
+const createBodyTexture = (body: PlanetConfig) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+
+  const { width, height } = canvas;
+  const random = getRandom(body.id.split('').reduce((seed, character) => seed + character.charCodeAt(0), 0));
+  const background = context.createLinearGradient(0, 0, 0, height);
+
+  if (body.kind === 'earth') {
+    background.addColorStop(0, '#125a82');
+    background.addColorStop(0.5, '#087e9d');
+    background.addColorStop(1, '#073d68');
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+    const continents = [
+      [[0.08, 0.24], [0.12, 0.17], [0.2, 0.18], [0.27, 0.24], [0.25, 0.31], [0.3, 0.37], [0.23, 0.43], [0.19, 0.38], [0.17, 0.31], [0.11, 0.3]],
+      [[0.27, 0.48], [0.32, 0.49], [0.35, 0.56], [0.33, 0.65], [0.3, 0.74], [0.27, 0.68], [0.26, 0.57]],
+      [[0.45, 0.21], [0.52, 0.19], [0.56, 0.24], [0.54, 0.31], [0.5, 0.34], [0.48, 0.29]],
+      [[0.51, 0.32], [0.6, 0.28], [0.69, 0.3], [0.73, 0.37], [0.7, 0.44], [0.64, 0.46], [0.61, 0.54], [0.56, 0.51], [0.54, 0.43], [0.49, 0.39]],
+      [[0.72, 0.59], [0.79, 0.58], [0.82, 0.63], [0.79, 0.69], [0.74, 0.68]],
+      [[0.87, 0.3], [0.92, 0.33], [0.9, 0.39], [0.86, 0.37]],
+    ];
+    context.fillStyle = '#43865c';
+    context.strokeStyle = '#80a66d';
+    context.lineWidth = 3;
+    continents.forEach((shape) => {
+      context.beginPath();
+      shape.forEach(([x, y], index) => {
+        if (index === 0) context.moveTo(x * width, y * height);
+        else context.lineTo(x * width, y * height);
+      });
+      context.closePath();
+      context.fill();
+      context.stroke();
+    });
+    context.fillStyle = 'rgba(230,246,247,0.24)';
+    for (let index = 0; index < 48; index++) {
+      const x = random() * width;
+      const y = random() * height;
+      context.beginPath();
+      context.ellipse(x, y, 14 + random() * 36, 3 + random() * 8, random() * 0.35, 0, Math.PI * 2);
+      context.fill();
+    }
+  } else if (body.kind === 'gas' || body.kind === 'ice') {
+    background.addColorStop(0, body.color);
+    background.addColorStop(0.5, body.kind === 'gas' ? '#e5c69b' : '#74bedb');
+    background.addColorStop(1, body.color);
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+    const bands = body.kind === 'gas'
+      ? ['rgba(100,67,54,.36)', 'rgba(248,225,184,.65)', 'rgba(155,102,77,.4)', 'rgba(255,239,205,.7)', 'rgba(135,82,63,.32)']
+      : ['rgba(30,74,151,.25)', 'rgba(220,250,255,.3)', 'rgba(35,102,166,.2)', 'rgba(230,255,255,.32)'];
+    let y = 0;
+    while (y < height) {
+      const bandHeight = 12 + random() * 38;
+      context.fillStyle = bands[Math.floor(random() * bands.length)];
+      context.fillRect(0, y, width, bandHeight);
+      y += bandHeight;
+    }
+    for (let index = 0; index < 90; index++) {
+      context.beginPath();
+      context.moveTo(0, random() * height);
+      context.bezierCurveTo(width * 0.3, random() * height, width * 0.7, random() * height, width, random() * height);
+      context.strokeStyle = `rgba(255,245,225,${0.025 + random() * 0.07})`;
+      context.lineWidth = 1 + random() * 5;
+      context.stroke();
+    }
+    if (body.id === 'jupiter') {
+      context.beginPath();
+      context.ellipse(width * 0.72, height * 0.64, 45, 22, -0.1, 0, Math.PI * 2);
+      context.fillStyle = '#b85f48';
+      context.fill();
+      context.beginPath();
+      context.ellipse(width * 0.72, height * 0.64, 29, 11, -0.1, 0, Math.PI * 2);
+      context.fillStyle = 'rgba(244,178,134,0.58)';
+      context.fill();
+    }
+  } else if (body.id === 'venus') {
+    background.addColorStop(0, '#f2d4a0');
+    background.addColorStop(0.5, '#d89a64');
+    background.addColorStop(1, '#f5d6a5');
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+    for (let index = 0; index < 130; index++) {
+      const y = random() * height;
+      context.beginPath();
+      context.moveTo(0, y);
+      context.bezierCurveTo(width * 0.28, y - 28 + random() * 56, width * 0.68, y - 24 + random() * 48, width, y);
+      context.strokeStyle = `rgba(255,244,208,${0.04 + random() * 0.16})`;
+      context.lineWidth = 2 + random() * 14;
+      context.stroke();
+    }
+  } else if (body.kind === 'sun') {
+    background.addColorStop(0, '#ffef9a');
+    background.addColorStop(0.42, '#ffae36');
+    background.addColorStop(1, '#df4d1f');
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+    for (let index = 0; index < 160; index++) {
+      context.beginPath();
+      const y = random() * height;
+      context.moveTo(0, y);
+      context.bezierCurveTo(width * 0.3, y - 22 + random() * 44, width * 0.7, y - 18 + random() * 36, width, y);
+      context.strokeStyle = `rgba(255,246,169,${0.04 + random() * 0.2})`;
+      context.lineWidth = 1 + random() * 9;
+      context.stroke();
+    }
+  } else {
+    background.addColorStop(0, '#554d49');
+    background.addColorStop(0.48, body.color);
+    background.addColorStop(1, '#282b32');
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+    for (let index = 0; index < 170; index++) {
+      const x = random() * width;
+      const y = random() * height;
+      const craterRadius = 2 + random() * (body.id === 'mars' ? 17 : 12);
+      context.beginPath();
+      context.ellipse(x, y, craterRadius * 1.4, craterRadius, random() * 0.5, 0, Math.PI * 2);
+      context.fillStyle = `rgba(24,22,22,${0.07 + random() * 0.23})`;
+      context.fill();
+      context.strokeStyle = 'rgba(255,219,182,0.15)';
+      context.lineWidth = 2;
+      context.stroke();
+    }
+    if (body.id === 'mars') {
+      context.fillStyle = 'rgba(242,229,210,0.8)';
+      context.fillRect(0, 0, width, 15);
+      context.fillRect(0, height - 15, width, 15);
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+};
+
 const nebulaVertexShader = `
   varying vec2 vUv;
   void main() {
@@ -99,12 +272,14 @@ const nebulaFragmentShader = `
     color = mix(color, vec3(0.015, 0.39, 0.48), smoothstep(0.5, 0.88, veil) * 0.62);
     color = mix(color, vec3(0.39, 0.36, 0.78), smoothstep(0.65, 0.94, cloud) * 0.3);
 
-    vec2 starGrid = floor(vUv * vec2(520.0, 320.0));
+    vec2 starGrid = floor(vUv * vec2(620.0, 380.0));
     float starSeed = hash(starGrid);
-    float twinkle = 0.35 + 0.65 * sin(uTime * 1.4 + starSeed * 18.0);
-    float star = step(0.9955, starSeed) * twinkle;
+    float twinkle = 0.24 + 0.76 * (0.5 + 0.5 * sin(uTime * 1.4 + starSeed * 18.0));
+    float star = step(0.991, starSeed) * (0.2 + 0.8 * twinkle);
+    float brightStar = step(0.99965, starSeed) * (0.65 + 0.35 * sin(uTime * 0.8 + starSeed * 27.0));
+    vec3 starColor = mix(vec3(0.48, 0.72, 1.0), vec3(1.0, 0.86, 0.63), hash(starGrid + 19.7));
     float vignette = 1.0 - smoothstep(0.15, 0.9, distance(vUv, vec2(0.5)));
-    color = color * (0.52 + vignette * 0.48) + vec3(0.62, 0.79, 1.0) * star;
+    color = color * (0.52 + vignette * 0.48) + starColor * star * 0.68 + vec3(1.0, 0.93, 0.76) * brightStar;
     gl_FragColor = vec4(color, 1.0);
   }
 `;
@@ -161,6 +336,8 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const chunksRef = React.useRef<StarChunk[]>([]);
   const cameraRef = React.useRef<THREE.PerspectiveCamera | null>(null);
+  const planetLabelRefs = React.useRef(new Map<string, HTMLDivElement>());
+  const sunLabelRef = React.useRef<HTMLDivElement>(null);
   const unlockedStarsRef = React.useRef(unlockedStars);
   const pointerRef = React.useRef({ x: 0, y: 0, down: false, lastX: 0, lastY: 0, moved: false });
   const hoveredRef = React.useRef<HoveredStar | null>(null);
@@ -211,12 +388,14 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     let latestPointerEvent: PointerEvent | null = null;
     const starScene = new THREE.Scene();
     const starCamera = new THREE.PerspectiveCamera(68, 1, 0.1, 5000);
-    starCamera.position.set(0, 0, 520);
+    starCamera.position.set(0, 0, 1050);
     starCamera.lookAt(0, 0, 0);
     cameraRef.current = starCamera;
-    const orbitalBodies: Array<{ pivot: THREE.Group; planet: THREE.Mesh; speed: number; spin: number; phase: number }> = [];
+    const orbitalBodies: Array<{ id: string; pivot: THREE.Group; planet: THREE.Mesh; speed: number; spin: number; phase: number }> = [];
     const solarGeometries: THREE.BufferGeometry[] = [];
     const solarMaterials: THREE.Material[] = [];
+    const solarTextures: THREE.Texture[] = [];
+    const planetMeshes = new Map<string, THREE.Mesh>();
 
     const backgroundScene = new THREE.Scene();
     const backgroundCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -249,10 +428,12 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       renderer.autoClear = false;
 
       const solarSystem = new THREE.Group();
-      const sunGeometry = new THREE.SphereGeometry(42, 24, 18);
-      const sunMaterial = new THREE.MeshBasicMaterial({ color: '#ffd36e' });
+      const sunGeometry = new THREE.SphereGeometry(SUN_BODY.size, 32, 24);
+      const sunTexture = createBodyTexture(SUN_BODY);
+      if (sunTexture) solarTextures.push(sunTexture);
+      const sunMaterial = new THREE.MeshBasicMaterial({ map: sunTexture ?? undefined, color: '#fff3ce' });
       const sun = new THREE.Mesh(sunGeometry, sunMaterial);
-      const glowGeometry = new THREE.SphereGeometry(62, 16, 12);
+      const glowGeometry = new THREE.SphereGeometry(62, 20, 14);
       const glowMaterial = new THREE.MeshBasicMaterial({
         color: '#ffac50',
         transparent: true,
@@ -264,15 +445,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       solarMaterials.push(sunMaterial, glowMaterial);
       solarSystem.add(new THREE.Mesh(glowGeometry, glowMaterial), sun, new THREE.PointLight('#ffd18a', 1800, 1400, 1.7));
 
-      const planetConfigs = [
-        { radius: 92, size: 7, color: '#88baff', speed: 0.34, spin: 0.5, tilt: 0.08, phase: 0.2 },
-        { radius: 148, size: 10, color: '#e7a46d', speed: 0.24, spin: 0.38, tilt: -0.16, phase: 1.8 },
-        { radius: 215, size: 13, color: '#4dd6c2', speed: 0.17, spin: 0.28, tilt: 0.24, phase: 3.1 },
-        { radius: 292, size: 22, color: '#d8a2ff', speed: 0.12, spin: 0.2, tilt: -0.3, phase: 4.4, ring: true },
-        { radius: 378, size: 17, color: '#82dcff', speed: 0.085, spin: 0.16, tilt: 0.36, phase: 5.2 },
-      ];
-
-      planetConfigs.forEach((config) => {
+      SOLAR_BODIES.forEach((config) => {
         const orbitalPlane = new THREE.Group();
         orbitalPlane.rotation.set(config.tilt, config.tilt * 0.6, 0);
         const trackGeometry = new THREE.RingGeometry(config.radius - 0.65, config.radius + 0.65, 96);
@@ -289,16 +462,19 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         const pivot = new THREE.Group();
         pivot.rotation.z = config.phase;
         const planetGeometry = new THREE.SphereGeometry(config.size, 18, 12);
+        const planetTexture = createBodyTexture(config);
+        if (planetTexture) solarTextures.push(planetTexture);
         const planetMaterial = new THREE.MeshStandardMaterial({
-          color: config.color,
-          roughness: 0.68,
-          metalness: 0.08,
+          map: planetTexture ?? undefined,
+          roughness: config.kind === 'gas' ? 0.82 : 0.68,
+          metalness: 0.02,
           emissive: config.color,
-          emissiveIntensity: 0.13,
+          emissiveIntensity: 0.045,
         });
         const planet = new THREE.Mesh(planetGeometry, planetMaterial);
         planet.position.x = config.radius;
         pivot.add(planet);
+        planetMeshes.set(config.id, planet);
         solarGeometries.push(trackGeometry, planetGeometry);
         solarMaterials.push(trackMaterial, planetMaterial);
 
@@ -321,7 +497,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
 
         orbitalPlane.add(pivot);
         solarSystem.add(orbitalPlane);
-        orbitalBodies.push({ pivot, planet, speed: config.speed, spin: config.spin, phase: config.phase });
+        orbitalBodies.push({ id: config.id, pivot, planet, speed: config.speed, spin: config.spin, phase: config.phase });
       });
 
       starScene.add(solarSystem);
@@ -497,6 +673,23 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       window.addEventListener('keydown', onKeyDown);
       window.addEventListener('keyup', onKeyUp);
 
+      const projectedPosition = new THREE.Vector3();
+      const updateBodyLabel = (element: HTMLDivElement | null, body: THREE.Object3D) => {
+        if (!element) return;
+        body.getWorldPosition(projectedPosition);
+        projectedPosition.project(starCamera);
+        const visible = projectedPosition.z > -1
+          && projectedPosition.z < 1
+          && Math.abs(projectedPosition.x) < 0.96
+          && Math.abs(projectedPosition.y) < 0.96;
+        element.style.opacity = visible ? '1' : '0';
+        if (visible) {
+          const x = (projectedPosition.x * 0.5 + 0.5) * canvas.clientWidth;
+          const y = (-projectedPosition.y * 0.5 + 0.5) * canvas.clientHeight;
+          element.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -145%)`;
+        }
+      };
+
       const reassignChunkGeneration = (chunk: StarChunk, direction: number) => {
         chunk.generation += direction * chunkCount;
         chunk.startId = getStarIdAtOffset(1, chunk.generation * starsPerChunk);
@@ -527,14 +720,14 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         lastRenderTime = frameTime;
         backgroundMaterial.uniforms.uTime.value = elapsed;
         sun.rotation.y = elapsed * 0.12;
-        orbitalBodies.forEach(({ pivot, planet, speed, spin, phase }) => {
+        orbitalBodies.forEach(({ id, pivot, planet, speed, spin, phase }) => {
           pivot.rotation.z = phase + elapsed * speed;
           planet.rotation.y = elapsed * spin;
         });
 
         if (autoPilotRef.current) {
           const orbitAngle = elapsed * 0.045;
-          const orbitRadius = 520;
+          const orbitRadius = 1050;
           starCamera.position.set(
             Math.sin(orbitAngle) * orbitRadius,
             Math.sin(orbitAngle * 0.55) * 56,
@@ -550,6 +743,11 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
           if (keys.has('d') || keys.has('arrowright')) starCamera.translateX(move);
           if (keys.has(' ')) starCamera.translateY(move);
         }
+
+        orbitalBodies.forEach(({ id, planet }) => {
+          updateBodyLabel(planetLabelRefs.current.get(id) ?? null, planet);
+        });
+        updateBodyLabel(sunLabelRef.current, sun);
 
         chunks.forEach((chunk) => {
           while (chunk.points.position.z - starCamera.position.z > 100) {
@@ -601,6 +799,9 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         window.removeEventListener('keyup', onKeyUp);
         chunks.forEach(({ points }) => points.geometry.dispose());
         starMaterial.dispose();
+        solarGeometries.forEach((geometry) => geometry.dispose());
+        solarMaterials.forEach((material) => material.dispose());
+        solarTextures.forEach((texture) => texture.dispose());
         backgroundQuad.geometry.dispose();
         backgroundMaterial.dispose();
         renderer.dispose();
@@ -610,6 +811,9 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     } catch (error) {
       console.error('Unable to initialize the cosmic scene:', error);
       setSceneError(true);
+      solarGeometries.forEach((geometry) => geometry.dispose());
+      solarMaterials.forEach((material) => material.dispose());
+      solarTextures.forEach((texture) => texture.dispose());
       backgroundQuad.geometry.dispose();
       backgroundMaterial.dispose();
     }
@@ -655,6 +859,28 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       aria-label={labels.title}
     >
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full touch-none" aria-label={labels.title} />
+      <div className="pointer-events-none absolute inset-0 z-[5] overflow-hidden" aria-hidden="true">
+        <div
+          ref={sunLabelRef}
+          className="absolute left-0 top-0 rounded-md border border-amber-200/30 bg-[#080d25]/75 px-2 py-1 text-[10px] font-bold text-amber-100 shadow backdrop-blur-sm"
+          style={{ opacity: 0 }}
+        >
+          {isVietnamese ? SUN_BODY.nameVi : SUN_BODY.nameEn}
+        </div>
+        {SOLAR_BODIES.map((body) => (
+          <div
+            key={body.id}
+            ref={(element) => {
+              if (element) planetLabelRefs.current.set(body.id, element);
+              else planetLabelRefs.current.delete(body.id);
+            }}
+            className="absolute left-0 top-0 rounded-md border border-white/15 bg-[#080d25]/75 px-2 py-1 text-[10px] font-semibold text-white shadow backdrop-blur-sm"
+            style={{ opacity: 0, borderColor: `${body.color}88` }}
+          >
+            {isVietnamese ? body.nameVi : body.nameEn}
+          </div>
+        ))}
+      </div>
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_42%,rgba(1,4,18,0.42)_100%)]" />
 
       <header className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-5">
