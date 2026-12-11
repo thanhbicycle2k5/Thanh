@@ -5492,6 +5492,14 @@ function PlannerApp() {
             catLevel={catLevel}
             levelProgress={catLevelProgress}
             language={settingsState.language}
+            pomodoroRunning={pomodoroRunning}
+            pomodoroHasStarted={pomodoroHasStarted}
+            pomodoroSecondsLeft={pomodoroSecondsLeft}
+            pomodoroMode={pomodoroMode}
+            pomodoroSoundEnabled={pomodoroSoundEnabled}
+            onTogglePomodoro={togglePomodoro}
+            onResetPomodoro={resetPomodoro}
+            onSwitchPomodoroMode={switchPomodoroMode}
             onClose={closeCosmicJourney}
           />
         </React.Suspense>

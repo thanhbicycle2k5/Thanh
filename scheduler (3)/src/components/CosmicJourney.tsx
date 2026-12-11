@@ -15,16 +15,28 @@ import {
   VolumeX,
   ZoomIn,
   ZoomOut,
+  Timer,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getStarIdAtOffset, getStarName, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
 import type { Language } from '../types';
+
+type CosmicPomodoroMode = 'work' | 'short' | 'long';
 
 interface CosmicJourneyProps {
   unlockedStars: number;
   catLevel: number;
   levelProgress: number;
   language: Language;
+  pomodoroRunning: boolean;
+  pomodoroHasStarted: boolean;
+  pomodoroSecondsLeft: number;
+  pomodoroMode: CosmicPomodoroMode;
+  pomodoroSoundEnabled: boolean;
+  onTogglePomodoro: () => void;
+  onResetPomodoro: () => void;
+  onSwitchPomodoroMode: (mode: CosmicPomodoroMode) => void;
   onClose: () => void;
 }
 
@@ -286,11 +298,11 @@ const nebulaFragmentShader = `
   }
 `;
 
-export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language, onClose }: CosmicJourneyProps) {
+export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language, pomodoroRunning, pomodoroHasStarted, pomodoroSecondsLeft, pomodoroMode, pomodoroSoundEnabled, onTogglePomodoro, onResetPomodoro, onSwitchPomodoroMode, onClose }: CosmicJourneyProps) {
   const isVietnamese = language === 'vi';
   const labels = isVietnamese
     ? {
-        title: 'Vũ trụ của mèo',
+        title: 'Vũ trụ Task2Goal',
         level: 'Cấp mèo',
         stars: 'Bộ sưu tập sao',
         auto: 'Tự lái',
@@ -309,11 +321,19 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         zoomIn: 'Phóng to',
         zoomOut: 'Thu nhỏ',
         ambientSound: 'Âm thanh vũ trụ',
+        pomodoro: 'Pomodoro',
+        reset: 'Đặt lại',
+        work: 'Tập trung',
+        short: 'Nghỉ ngắn',
+        long: 'Nghỉ dài',
+        start: 'Bắt đầu',
+        pause: 'Tạm dừng',
+        resume: 'Tiếp tục',
         loading: 'Đang khởi tạo vũ trụ',
         sceneError: 'Không thể khởi tạo chế độ 3D trên thiết bị này.',
       }
     : {
-        title: "Cat's universe",
+        title: 'Task2Goal Universe',
         level: 'Cat level',
         stars: 'Star collection',
         auto: 'Auto-pilot',
@@ -332,6 +352,14 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         zoomIn: 'Zoom in',
         zoomOut: 'Zoom out',
         ambientSound: 'Ambient space sound',
+        pomodoro: 'Pomodoro',
+        reset: 'Reset',
+        work: 'Focus',
+        short: 'Short break',
+        long: 'Long break',
+        start: 'Start',
+        pause: 'Pause',
+        resume: 'Resume',
         loading: 'Preparing the universe',
         sceneError: '3D mode could not start on this device.',
       };
@@ -357,6 +385,19 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const [sceneReady, setSceneReady] = React.useState(false);
   const [sceneError, setSceneError] = React.useState(false);
   const [ambientEnabled, setAmbientEnabled] = React.useState(true);
+  const [pomodoroPanelOpen, setPomodoroPanelOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const audioContext = audioContextRef.current;
+    const masterGain = ambientGainRef.current;
+    if (!audioContext || !masterGain) return;
+    masterGain.gain.cancelScheduledValues(audioContext.currentTime);
+    if (ambientEnabled && !(pomodoroRunning && pomodoroSoundEnabled)) {
+      masterGain.gain.setTargetAtTime(0.1, audioContext.currentTime, 0.55);
+    } else {
+      masterGain.gain.setTargetAtTime(0, audioContext.currentTime, 0.35);
+    }
+  }, [ambientEnabled, pomodoroRunning, pomodoroSoundEnabled]);
 
   const startAmbientAudio = React.useCallback(async () => {
     let audioContext = audioContextRef.current;
@@ -973,6 +1014,13 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     camera.updateProjectionMatrix();
   };
 
+  const pomodoroTime = `${String(Math.floor(pomodoroSecondsLeft / 60)).padStart(2, '0')}:${String(pomodoroSecondsLeft % 60).padStart(2, '0')}`;
+  const pomodoroModeLabel = pomodoroMode === 'short'
+    ? labels.short
+    : pomodoroMode === 'long'
+      ? labels.long
+      : labels.work;
+
   const displayedStars = Array.from(
     { length: Math.min(unlockedStars, 6) },
     (_, index) => unlockedStars - index,
@@ -1077,6 +1125,38 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         </div>
       )}
 
+      {pomodoroPanelOpen && (
+        <div className="absolute bottom-28 left-3 z-10 w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-white/15 bg-[#080d25]/90 p-3 shadow-xl backdrop-blur-md sm:bottom-24 sm:left-5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold"><Timer className="h-4 w-4 text-cyan-200" />{labels.pomodoro}</div>
+            <button type="button" className="rounded-md p-1 text-slate-300 hover:bg-white/10 hover:text-white" onClick={() => setPomodoroPanelOpen(false)} aria-label={labels.close}><X className="h-4 w-4" /></button>
+          </div>
+          <div className="mb-2 text-center font-mono text-3xl font-black tracking-tight text-white">{pomodoroTime}</div>
+          <div className="mb-3 grid grid-cols-3 gap-1">
+            {(['work', 'short', 'long'] as CosmicPomodoroMode[]).map((mode) => (
+              <Button
+                key={mode}
+                type="button"
+                size="sm"
+                variant={pomodoroMode === mode ? 'default' : 'outline'}
+                className="h-8 px-1 text-[10px]"
+                onClick={() => onSwitchPomodoroMode(mode)}
+              >
+                {mode === 'short' ? labels.short : mode === 'long' ? labels.long : labels.work}
+              </Button>
+            ))}
+          </div>
+          <div className="mb-2 text-center text-[10px] text-slate-300">{pomodoroModeLabel}</div>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <Button type="button" className="h-9" onClick={onTogglePomodoro}>
+              {pomodoroRunning ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
+              {pomodoroRunning ? labels.pause : pomodoroHasStarted ? labels.resume : labels.start}
+            </Button>
+            <Button type="button" variant="outline" size="icon" className="h-9 w-9 border-white/15 text-white" onClick={onResetPomodoro} aria-label={labels.reset} title={labels.reset}><RotateCcw className="h-4 w-4" /></Button>
+          </div>
+        </div>
+      )}
+
       {selectedStar && (
         <div className="absolute bottom-28 left-3 z-10 max-w-[min(20rem,calc(100vw-1.5rem))] rounded-xl border border-cyan-100/20 bg-[#080d25]/75 px-3 py-2 text-[11px] backdrop-blur-md sm:bottom-24 sm:left-5">
           <div className="font-semibold text-cyan-50">#{selectedStar.id} · {selectedStar.name}</div>
@@ -1109,6 +1189,16 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
             <span />
           </div>
           <div className="flex flex-col gap-1 rounded-xl border border-white/15 bg-[#080d25]/75 p-1 backdrop-blur-md">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={`h-8 w-8 text-white hover:bg-white/10 hover:text-white ${pomodoroRunning ? 'text-cyan-200' : ''}`}
+              onClick={() => setPomodoroPanelOpen((open) => !open)}
+              aria-label={labels.pomodoro}
+              title={labels.pomodoro}
+              aria-pressed={pomodoroPanelOpen}
+            ><Timer className="h-4 w-4" /></Button>
             <Button
               type="button"
               variant="ghost"
