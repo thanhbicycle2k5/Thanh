@@ -1845,6 +1845,24 @@ function PlannerApp() {
   }, [POMODORO_DURATIONS.work]);
 
   React.useEffect(() => {
+    if (!user) return;
+    let lastForegroundSync = 0;
+    const refreshOnForeground = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      const now = Date.now();
+      if (now - lastForegroundSync < 1500) return;
+      lastForegroundSync = now;
+      void syncPendingUserData(user.uid);
+    };
+    document.addEventListener('visibilitychange', refreshOnForeground);
+    window.addEventListener('focus', refreshOnForeground);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshOnForeground);
+      window.removeEventListener('focus', refreshOnForeground);
+    };
+  }, [user, syncPendingUserData]);
+
+  React.useEffect(() => {
     const handleOnline = async () => {
       setIsOnline(true);
       if (user) {

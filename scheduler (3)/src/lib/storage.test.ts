@@ -2,8 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
-import { flushSyncQueue, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges } from './sync';
+import { flushSyncQueue, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
 import { Plan } from '../types';
+
+test('phone and desktop preserve moved/completed task fields', () => {
+  const normalized = normalizePlanForStorage({
+    id: 'cross-device-task',
+    title: 'Synced task',
+    date: '2026-12-12',
+    startHour: 14,
+    startMinute: 30,
+    duration: 2,
+    color: 'green',
+    tags: ['work', 'urgent'],
+    cosmicStarAwardedAt: '2026-12-11T12:00:00.000Z',
+  });
+
+  assert.equal(normalized.date, '2026-12-12');
+  assert.equal(normalized.startHour, 14);
+  assert.equal(normalized.startMinute, 30);
+  assert.equal(normalized.color, 'green');
+  assert.deepEqual(normalized.tags, ['work', 'urgent']);
+  assert.equal(normalized.cosmicStarAwardedAt, '2026-12-11T12:00:00.000Z');
+});
 
 test('cosmic star total is preserved and invalid totals normalize to zero', () => {
   assert.equal(normalizeSettings({ cosmicStarsEarned: 17 }).cosmicStarsEarned, 17);
@@ -127,6 +148,49 @@ test('default local settings do not override real user settings without timestam
   assert.equal(merged.theme, 'dark');
   assert.equal(merged.notificationsEnabled, true);
   assert.equal(merged.startHour, 8);
+});
+
+test('mobile completion merges with a newer desktop move', () => {
+  const base: Plan = {
+    id: 'move-and-complete',
+    title: 'Task',
+    date: '2026-12-11',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-12-11T10:00:00.000Z',
+    version: 1,
+  };
+  const desktopMove: Plan = {
+    ...base,
+    date: '2026-12-12',
+    startHour: 15,
+    updatedAt: '2026-12-11T11:00:00.000Z',
+    version: 2,
+  };
+  const phoneCompletion: Plan = {
+    ...base,
+    color: 'green',
+    cosmicStarAwardedAt: '2026-12-11T11:30:00.000Z',
+    updatedAt: '2026-12-11T10:30:00.000Z',
+    version: 2,
+  };
+
+  const reconciled = reconcilePlans([phoneCompletion], [desktopMove], [{
+    id: 'phone-complete',
+    uid: 'user',
+    planId: phoneCompletion.id,
+    type: 'update',
+    plan: phoneCompletion,
+    basePlan: base,
+    timestamp: phoneCompletion.updatedAt!,
+    updatedAt: phoneCompletion.updatedAt!,
+    deviceId: 'phone-device',
+  }]);
+  assert.equal(reconciled[0].date, '2026-12-12');
+  assert.equal(reconciled[0].startHour, 15);
+  assert.equal(reconciled[0].color, 'green');
+  assert.equal(reconciled[0].cosmicStarAwardedAt, '2026-12-11T11:30:00.000Z');
 });
 
 test('same task id keeps the newest version across desktop and mobile', () => {

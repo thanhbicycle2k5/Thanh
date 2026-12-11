@@ -285,14 +285,8 @@ const nebulaFragmentShader = `
     color = mix(color, vec3(0.015, 0.39, 0.48), smoothstep(0.5, 0.88, veil) * 0.62);
     color = mix(color, vec3(0.39, 0.36, 0.78), smoothstep(0.65, 0.94, cloud) * 0.3);
 
-    vec2 starGrid = floor(vUv * vec2(620.0, 380.0));
-    float starSeed = hash(starGrid);
-    float twinkle = 0.24 + 0.76 * (0.5 + 0.5 * sin(uTime * 1.4 + starSeed * 18.0));
-    float star = step(0.978, starSeed) * (0.25 + 0.75 * twinkle);
-    float brightStar = step(0.99965, starSeed) * (0.65 + 0.35 * sin(uTime * 0.8 + starSeed * 27.0));
-    vec3 starColor = mix(vec3(0.48, 0.72, 1.0), vec3(1.0, 0.86, 0.63), hash(starGrid + 19.7));
     float vignette = 1.0 - smoothstep(0.15, 0.9, distance(vUv, vec2(0.5)));
-    color = color * (0.52 + vignette * 0.48) + starColor * star * 0.68 + vec3(1.0, 0.93, 0.76) * brightStar;
+    color = color * (0.52 + vignette * 0.48);
     gl_FragColor = vec4(color, 1.0);
   }
 `;
@@ -671,7 +665,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       const starsPerChunk = compact ? 4_000 : lowEnd ? 8_000 : 14_000;
       const chunkSpan = STAR_CHUNK_DEPTH * chunkCount;
       const starMaterial = new THREE.PointsMaterial({
-        size: compact ? 2 : 1.65,
+        size: compact ? 1.55 : 1.25,
         sizeAttenuation: true,
         vertexColors: true,
         transparent: true,
@@ -689,8 +683,10 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         const random = getRandom(721_483 + chunkIndex * 98_711);
 
         for (let index = 0; index < starsPerChunk; index++) {
-          positions[index * 3] = (random() - 0.5) * 1500;
-          positions[index * 3 + 1] = (random() - 0.5) * 900;
+          const u = index / starsPerChunk;
+          const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+          positions[index * 3] = Math.cos(index * goldenAngle) * (180 + u * 1320) * (0.72 + random() * 0.28);
+          positions[index * 3 + 1] = Math.sin(index * goldenAngle) * (100 + u * 800) * (0.72 + random() * 0.28);
           positions[index * 3 + 2] = (random() - 0.5) * STAR_CHUNK_DEPTH;
           const temperature = random();
           const brightness = 0.72 + random() * 0.28;

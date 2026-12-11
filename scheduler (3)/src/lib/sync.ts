@@ -34,6 +34,7 @@ export const normalizePlanForStorage = (plan: Partial<Plan>): Plan => {
   const now = new Date().toISOString();
   const safeDate = plan.date || now;
   const next: Plan = {
+    ...plan,
     id: plan.id || `plan-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     title: plan.title || '',
     date: safeDate,
@@ -150,6 +151,12 @@ export const mergePlans = (localPlans: Plan[], remotePlans: Plan[]): Plan[] => {
       winner = plan;
     } else if (incomingUpdated === currentUpdated && incomingVersion > currentVersion) {
       winner = plan;
+    } else if (incomingUpdated === currentUpdated && incomingVersion === currentVersion) {
+      const incomingDevice = plan.deviceId ?? '';
+      const currentDevice = current.deviceId ?? '';
+      if (incomingDevice && incomingDevice !== currentDevice && incomingDevice > currentDevice) {
+        winner = plan;
+      }
     }
 
     merged.set(plan.id, normalizePlanForStorage(winner));
@@ -206,6 +213,9 @@ const PLAN_CONTENT_FIELDS = [
   'applyWeekDays',
   'applyUntil',
   'recurrenceGroupId',
+  'tags',
+  'cosmicStarAwardedAt',
+  'deletedAt',
 ] as const satisfies readonly (keyof Plan)[];
 
 export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: Plan): Plan => {
@@ -214,8 +224,14 @@ export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: 
   const latestUpdatedAt = latestPlan.updatedAt || latestPlan.createdAt;
   const updatedTimestamp = updatedAt ? new Date(updatedAt).getTime() : 0;
   const latestTimestamp = latestUpdatedAt ? new Date(latestUpdatedAt).getTime() : 0;
+  const updatedVersion = typeof updatedPlan.version === 'number' ? updatedPlan.version : 0;
+  const latestVersion = typeof latestPlan.version === 'number' ? latestPlan.version : 0;
   const updateIsNewer = Number.isFinite(updatedTimestamp)
-    && (!Number.isFinite(latestTimestamp) || updatedTimestamp > latestTimestamp);
+    && (
+      !Number.isFinite(latestTimestamp)
+      || updatedTimestamp > latestTimestamp
+      || (updatedTimestamp === latestTimestamp && updatedVersion > latestVersion)
+    );
 
   PLAN_CONTENT_FIELDS.forEach((field) => {
     if (JSON.stringify(basePlan[field]) === JSON.stringify(updatedPlan[field])) return;
