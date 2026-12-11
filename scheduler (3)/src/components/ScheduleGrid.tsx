@@ -455,7 +455,7 @@ function ScheduleGridComponent({
           scrollDirection = nextDirection;
           accumulatedScroll += Math.abs(scrollDelta);
 
-          if (nextDirection > 0 && accumulatedScroll >= 20 && modeVisible) {
+          if (nextDirection > 0 && accumulatedScroll >= 12 && modeVisible) {
             modeVisible = false;
             setIsScheduleModeVisible(false);
             accumulatedScroll = 0;
@@ -1568,9 +1568,9 @@ function ScheduleGridComponent({
           aria-hidden={!isScheduleModeVisible}
           inert={!isScheduleModeVisible}
           className={cn(
-            "flex flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5 transition-[max-height,opacity,padding] duration-200 ease-out md:absolute md:-top-20 md:right-0 md:z-[71] md:w-max md:max-w-full md:flex-nowrap md:rounded-md md:border md:bg-card/95 md:px-2 md:py-1.5 md:shadow-sm md:max-h-none md:opacity-100",
+            "flex flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5 transition-[max-height,opacity,padding] duration-150 ease-in-out md:absolute md:-top-20 md:right-0 md:z-[71] md:w-max md:max-w-full md:flex-nowrap md:rounded-md md:border md:bg-card/95 md:px-2 md:py-1.5 md:shadow-sm md:max-h-none md:opacity-100",
             isScheduleModeVisible
-              ? "max-h-12 opacity-100"
+              ? "max-h-24 opacity-100"
               : "max-h-0 overflow-hidden border-b-0 px-2 py-0 opacity-0 md:overflow-visible md:border-b md:px-2 md:py-1.5"
           )}
         >
