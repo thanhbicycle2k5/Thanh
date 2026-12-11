@@ -81,7 +81,7 @@ const nebulaFragmentShader = `
   float fbm(vec2 p) {
     float value = 0.0;
     float amplitude = 0.5;
-    for (int octave = 0; octave < 4; octave++) {
+    for (int octave = 0; octave < 3; octave++) {
       value += noise(p) * amplitude;
       p = p * 2.03 + vec2(13.7, 7.1);
       amplitude *= 0.5;
@@ -99,10 +99,10 @@ const nebulaFragmentShader = `
     color = mix(color, vec3(0.015, 0.39, 0.48), smoothstep(0.5, 0.88, veil) * 0.62);
     color = mix(color, vec3(0.39, 0.36, 0.78), smoothstep(0.65, 0.94, cloud) * 0.3);
 
-    vec2 starGrid = floor(vUv * vec2(420.0, 240.0));
+    vec2 starGrid = floor(vUv * vec2(520.0, 320.0));
     float starSeed = hash(starGrid);
     float twinkle = 0.35 + 0.65 * sin(uTime * 1.4 + starSeed * 18.0);
-    float star = step(0.997, starSeed) * twinkle;
+    float star = step(0.9955, starSeed) * twinkle;
     float vignette = 1.0 - smoothstep(0.15, 0.9, distance(vUv, vec2(0.5)));
     color = color * (0.52 + vignette * 0.48) + vec3(0.62, 0.79, 1.0) * star;
     gl_FragColor = vec4(color, 1.0);
@@ -202,15 +202,21 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     let renderer: THREE.WebGLRenderer;
     let animationFrame = 0;
     let previousFrameTime = 0;
+    let lastRenderTime = 0;
     let elapsed = 0;
     let dragStartX = 0;
     let dragStartY = 0;
     let pointerRaycastFrame = 0;
+    let lastPointerRaycastTime = 0;
     let latestPointerEvent: PointerEvent | null = null;
     const starScene = new THREE.Scene();
     const starCamera = new THREE.PerspectiveCamera(68, 1, 0.1, 5000);
-    starCamera.position.set(0, 0, 0);
+    starCamera.position.set(0, 0, 520);
+    starCamera.lookAt(0, 0, 0);
     cameraRef.current = starCamera;
+    const orbitalBodies: Array<{ pivot: THREE.Group; planet: THREE.Mesh; speed: number; spin: number; phase: number }> = [];
+    const solarGeometries: THREE.BufferGeometry[] = [];
+    const solarMaterials: THREE.Material[] = [];
 
     const backgroundScene = new THREE.Scene();
     const backgroundCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -226,23 +232,105 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
 
     try {
       const compact = window.matchMedia('(max-width: 700px)').matches;
+      const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8;
+      const lowEnd = compact || navigator.hardwareConcurrency <= 4 || deviceMemory <= 4;
+      const renderInterval = compact ? 1000 / 30 : lowEnd ? 1000 / 40 : 0;
+      const pointerRaycastInterval = compact ? 180 : 90;
       renderer = new THREE.WebGLRenderer({
         canvas,
         antialias: false,
         alpha: false,
         powerPreference: 'low-power',
       });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 1.6));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, compact ? 0.9 : lowEnd ? 1 : 1.25));
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.15;
       renderer.autoClear = false;
 
-      const chunkCount = compact ? 3 : 4;
-      const starsPerChunk = compact ? 16_000 : 36_000;
+      const solarSystem = new THREE.Group();
+      const sunGeometry = new THREE.SphereGeometry(42, 24, 18);
+      const sunMaterial = new THREE.MeshBasicMaterial({ color: '#ffd36e' });
+      const sun = new THREE.Mesh(sunGeometry, sunMaterial);
+      const glowGeometry = new THREE.SphereGeometry(62, 16, 12);
+      const glowMaterial = new THREE.MeshBasicMaterial({
+        color: '#ffac50',
+        transparent: true,
+        opacity: 0.13,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      solarGeometries.push(sunGeometry, glowGeometry);
+      solarMaterials.push(sunMaterial, glowMaterial);
+      solarSystem.add(new THREE.Mesh(glowGeometry, glowMaterial), sun, new THREE.PointLight('#ffd18a', 1800, 1400, 1.7));
+
+      const planetConfigs = [
+        { radius: 92, size: 7, color: '#88baff', speed: 0.34, spin: 0.5, tilt: 0.08, phase: 0.2 },
+        { radius: 148, size: 10, color: '#e7a46d', speed: 0.24, spin: 0.38, tilt: -0.16, phase: 1.8 },
+        { radius: 215, size: 13, color: '#4dd6c2', speed: 0.17, spin: 0.28, tilt: 0.24, phase: 3.1 },
+        { radius: 292, size: 22, color: '#d8a2ff', speed: 0.12, spin: 0.2, tilt: -0.3, phase: 4.4, ring: true },
+        { radius: 378, size: 17, color: '#82dcff', speed: 0.085, spin: 0.16, tilt: 0.36, phase: 5.2 },
+      ];
+
+      planetConfigs.forEach((config) => {
+        const orbitalPlane = new THREE.Group();
+        orbitalPlane.rotation.set(config.tilt, config.tilt * 0.6, 0);
+        const trackGeometry = new THREE.RingGeometry(config.radius - 0.65, config.radius + 0.65, 96);
+        const trackMaterial = new THREE.MeshBasicMaterial({
+          color: config.color,
+          transparent: true,
+          opacity: 0.2,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const track = new THREE.Mesh(trackGeometry, trackMaterial);
+        orbitalPlane.add(track);
+
+        const pivot = new THREE.Group();
+        pivot.rotation.z = config.phase;
+        const planetGeometry = new THREE.SphereGeometry(config.size, 18, 12);
+        const planetMaterial = new THREE.MeshStandardMaterial({
+          color: config.color,
+          roughness: 0.68,
+          metalness: 0.08,
+          emissive: config.color,
+          emissiveIntensity: 0.13,
+        });
+        const planet = new THREE.Mesh(planetGeometry, planetMaterial);
+        planet.position.x = config.radius;
+        pivot.add(planet);
+        solarGeometries.push(trackGeometry, planetGeometry);
+        solarMaterials.push(trackMaterial, planetMaterial);
+
+        if (config.ring) {
+          const planetRingGeometry = new THREE.RingGeometry(config.size * 1.35, config.size * 1.9, 48);
+          const planetRingMaterial = new THREE.MeshBasicMaterial({
+            color: '#f1d7ad',
+            transparent: true,
+            opacity: 0.72,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const planetRing = new THREE.Mesh(planetRingGeometry, planetRingMaterial);
+          planetRing.position.x = config.radius;
+          planetRing.rotation.x = 0.12;
+          pivot.add(planetRing);
+          solarGeometries.push(planetRingGeometry);
+          solarMaterials.push(planetRingMaterial);
+        }
+
+        orbitalPlane.add(pivot);
+        solarSystem.add(orbitalPlane);
+        orbitalBodies.push({ pivot, planet, speed: config.speed, spin: config.spin, phase: config.phase });
+      });
+
+      starScene.add(solarSystem);
+
+      const chunkCount = compact || lowEnd ? 3 : 4;
+      const starsPerChunk = compact ? 4_000 : lowEnd ? 8_000 : 14_000;
       const chunkSpan = STAR_CHUNK_DEPTH * chunkCount;
       const starMaterial = new THREE.PointsMaterial({
-        size: compact ? 1.8 : 1.5,
+        size: compact ? 2 : 1.65,
         sizeAttenuation: true,
         vertexColors: true,
         transparent: true,
@@ -263,10 +351,21 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
           positions[index * 3] = (random() - 0.5) * 1500;
           positions[index * 3 + 1] = (random() - 0.5) * 900;
           positions[index * 3 + 2] = (random() - 0.5) * STAR_CHUNK_DEPTH;
-          const tint = random();
-          colors[index * 3] = 0.64 + tint * 0.33;
-          colors[index * 3 + 1] = 0.72 + random() * 0.25;
-          colors[index * 3 + 2] = 0.9 + random() * 0.1;
+          const temperature = random();
+          const brightness = 0.72 + random() * 0.28;
+          if (temperature < 0.13) {
+            colors[index * 3] = brightness;
+            colors[index * 3 + 1] = brightness * 0.78;
+            colors[index * 3 + 2] = brightness * 0.58;
+          } else if (temperature < 0.42) {
+            colors[index * 3] = brightness * 0.62;
+            colors[index * 3 + 1] = brightness * 0.82;
+            colors[index * 3 + 2] = brightness;
+          } else {
+            colors[index * 3] = brightness * 0.88;
+            colors[index * 3 + 1] = brightness * 0.94;
+            colors[index * 3 + 2] = brightness;
+          }
         }
 
         const baseColors = colors.slice();
@@ -330,6 +429,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       };
 
       const onPointerDown = (event: PointerEvent) => {
+        updatePointer(event);
         pointerRef.current.down = true;
         pointerRef.current.moved = false;
         pointerRef.current.lastX = event.clientX;
@@ -343,7 +443,11 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         if (!pointerRaycastFrame) {
           pointerRaycastFrame = window.requestAnimationFrame(() => {
             pointerRaycastFrame = 0;
-            if (latestPointerEvent) updatePointer(latestPointerEvent);
+            const now = performance.now();
+            if (!pointerRef.current.down && latestPointerEvent && now - lastPointerRaycastTime >= pointerRaycastInterval) {
+              lastPointerRaycastTime = now;
+              updatePointer(latestPointerEvent);
+            }
           });
         }
         if (!pointerRef.current.down || autoPilotRef.current) return;
@@ -419,14 +523,24 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         previousFrameTime = frameTime;
         if (document.hidden) return;
         elapsed += delta;
+        if (renderInterval > 0 && frameTime - lastRenderTime < renderInterval) return;
+        lastRenderTime = frameTime;
         backgroundMaterial.uniforms.uTime.value = elapsed;
+        sun.rotation.y = elapsed * 0.12;
+        orbitalBodies.forEach(({ pivot, planet, speed, spin, phase }) => {
+          pivot.rotation.z = phase + elapsed * speed;
+          planet.rotation.y = elapsed * spin;
+        });
 
         if (autoPilotRef.current) {
-          starCamera.position.z -= delta * 14;
-          starCamera.position.x = Math.sin(elapsed * 0.12) * 10;
-          starCamera.position.y = Math.sin(elapsed * 0.075) * 5;
-          starCamera.rotation.y = Math.sin(elapsed * 0.055) * 0.035;
-          starCamera.rotation.x = Math.cos(elapsed * 0.04) * 0.018;
+          const orbitAngle = elapsed * 0.045;
+          const orbitRadius = 520;
+          starCamera.position.set(
+            Math.sin(orbitAngle) * orbitRadius,
+            Math.sin(orbitAngle * 0.55) * 56,
+            Math.cos(orbitAngle) * orbitRadius,
+          );
+          starCamera.lookAt(0, 0, 0);
         } else {
           const keys = keysRef.current;
           const move = delta * 34;
@@ -447,20 +561,22 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
             reassignChunkGeneration(chunk, -1);
           }
         });
-        if (Math.abs(starCamera.position.z) > 10_000) {
-          const depthOffset = starCamera.position.z;
-          starCamera.position.z = 0;
-          chunks.forEach(({ points }) => { points.position.z -= depthOffset; });
-        }
-        if (Math.abs(starCamera.position.x) > 300) {
-          const horizontalOffset = starCamera.position.x;
-          starCamera.position.x = 0;
-          chunks.forEach(({ points }) => { points.position.x -= horizontalOffset; });
-        }
-        if (Math.abs(starCamera.position.y) > 180) {
-          const verticalOffset = starCamera.position.y;
-          starCamera.position.y = 0;
-          chunks.forEach(({ points }) => { points.position.y -= verticalOffset; });
+        if (!autoPilotRef.current) {
+          if (Math.abs(starCamera.position.z) > 10_000) {
+            const depthOffset = starCamera.position.z;
+            starCamera.position.z = 0;
+            chunks.forEach(({ points }) => { points.position.z -= depthOffset; });
+          }
+          if (Math.abs(starCamera.position.x) > 300) {
+            const horizontalOffset = starCamera.position.x;
+            starCamera.position.x = 0;
+            chunks.forEach(({ points }) => { points.position.x -= horizontalOffset; });
+          }
+          if (Math.abs(starCamera.position.y) > 180) {
+            const verticalOffset = starCamera.position.y;
+            starCamera.position.y = 0;
+            chunks.forEach(({ points }) => { points.position.y -= verticalOffset; });
+          }
         }
 
         renderer.clear();
