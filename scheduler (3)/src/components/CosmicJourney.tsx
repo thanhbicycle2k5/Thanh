@@ -275,7 +275,7 @@ const nebulaFragmentShader = `
     vec2 starGrid = floor(vUv * vec2(620.0, 380.0));
     float starSeed = hash(starGrid);
     float twinkle = 0.24 + 0.76 * (0.5 + 0.5 * sin(uTime * 1.4 + starSeed * 18.0));
-    float star = step(0.991, starSeed) * (0.2 + 0.8 * twinkle);
+    float star = step(0.978, starSeed) * (0.25 + 0.75 * twinkle);
     float brightStar = step(0.99965, starSeed) * (0.65 + 0.35 * sin(uTime * 0.8 + starSeed * 27.0));
     vec3 starColor = mix(vec3(0.48, 0.72, 1.0), vec3(1.0, 0.86, 0.63), hash(starGrid + 19.7));
     float vignette = 1.0 - smoothstep(0.15, 0.9, distance(vUv, vec2(0.5)));
@@ -727,12 +727,17 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
 
         if (autoPilotRef.current) {
           const orbitAngle = elapsed * 0.045;
-          const orbitRadius = 1050;
+          const orbitRadius = 1050 + elapsed * 0.12;
           starCamera.position.set(
             Math.sin(orbitAngle) * orbitRadius,
-            Math.sin(orbitAngle * 0.55) * 56,
+            Math.sin(orbitAngle * 0.55) * 56 + elapsed * 0.025,
             Math.cos(orbitAngle) * orbitRadius,
           );
+          const neededFarPlane = Math.ceil((orbitRadius + 1500) / 500) * 500;
+          if (neededFarPlane > starCamera.far) {
+            starCamera.far = neededFarPlane;
+            starCamera.updateProjectionMatrix();
+          }
           starCamera.lookAt(0, 0, 0);
         } else {
           const keys = keysRef.current;
@@ -765,17 +770,11 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
             starCamera.position.z = 0;
             chunks.forEach(({ points }) => { points.position.z -= depthOffset; });
           }
-          if (Math.abs(starCamera.position.x) > 300) {
-            const horizontalOffset = starCamera.position.x;
-            starCamera.position.x = 0;
-            chunks.forEach(({ points }) => { points.position.x -= horizontalOffset; });
-          }
-          if (Math.abs(starCamera.position.y) > 180) {
-            const verticalOffset = starCamera.position.y;
-            starCamera.position.y = 0;
-            chunks.forEach(({ points }) => { points.position.y -= verticalOffset; });
-          }
         }
+        chunks.forEach(({ points }) => {
+          points.position.x = starCamera.position.x;
+          points.position.y = starCamera.position.y;
+        });
 
         renderer.clear();
         renderer.render(backgroundScene, backgroundCamera);
