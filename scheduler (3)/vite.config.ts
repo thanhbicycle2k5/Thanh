@@ -31,7 +31,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,woff,woff2}'],
-          globIgnores: ['**/web-llm-runtime-*.js'],
+          globIgnores: ['**/web-llm-runtime-*.js', '**/CosmicJourney-*.js'],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           skipWaiting: true,

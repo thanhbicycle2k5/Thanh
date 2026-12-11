@@ -30,6 +30,7 @@ export const defaultSettings: AppSettings = {
   localAIModel: 'qwen3:4b',
   streakBest: 0,
   streakDays: [],
+  cosmicStarsEarned: 0,
   alarms: [],
 };
 
@@ -143,6 +144,11 @@ export const normalizeSettings = (raw: any): AppSettings => {
     streakDays: Array.isArray(obj.streakDays)
       ? [...new Set<string>(obj.streakDays.filter((day: unknown): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)))].sort()
       : defaultSettings.streakDays,
+    cosmicStarsEarned: typeof obj.cosmicStarsEarned === 'number'
+      && Number.isInteger(obj.cosmicStarsEarned)
+      && obj.cosmicStarsEarned >= 0
+      ? obj.cosmicStarsEarned
+      : defaultSettings.cosmicStarsEarned,
     alarms: normalizeAlarms(obj.alarms),
   };
 

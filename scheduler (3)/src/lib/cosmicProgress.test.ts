@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { countUnlockedStars, getCatLevel, getCatLevelProgress, getStarIdAtOffset, getStarName } from './cosmicProgress';
+import type { Plan } from '../types';
+
+const plan = (id: string, color: Plan['color'], overrides: Partial<Plan> = {}): Plan => ({
+  id,
+  title: id,
+  date: '2026-12-11',
+  startHour: 10,
+  duration: 1,
+  color,
+  ...overrides,
+});
+
+test('cat level starts at one and reaches one hundred at exactly three thousand tasks', () => {
+  assert.equal(getCatLevel(0), 1);
+  assert.equal(getCatLevel(3_000), 100);
+  assert.equal(getCatLevel(10_000), 100);
+  assert.equal(getCatLevel(-1), 1);
+});
+
+test('level progress stays within the current level and completes at the cap', () => {
+  assert.equal(getCatLevelProgress(0), 0);
+  assert.ok(getCatLevelProgress(100) > 0);
+  assert.equal(getCatLevelProgress(3_000), 1);
+});
+
+test('star names are stable, unique by ID, and cover the full catalog range', () => {
+  assert.equal(getStarName(1), getStarName(1));
+  assert.notEqual(getStarName(1), getStarName(2));
+  assert.match(getStarName(999_999), /^Sao /);
+  assert.throws(() => getStarName(1_000_000), RangeError);
+});
+
+test('star IDs wrap across the catalog boundary without leaving the valid range', () => {
+  assert.equal(getStarIdAtOffset(999_998, 0), 999_998);
+  assert.equal(getStarIdAtOffset(999_998, 1), 999_999);
+  assert.equal(getStarIdAtOffset(999_998, 2), 1);
+  assert.equal(getStarIdAtOffset(1, -1), 999_999);
+});
+
+test('each completed task unlocks one star, while duplicate and deleted plans do not count', () => {
+  const plans = [
+    plan('one', 'green'),
+    plan('one', 'green'),
+    plan('two', 'blue', { cosmicStarAwardedAt: '2026-12-11T12:00:00.000Z' }),
+    plan('three', 'green', { deletedAt: '2026-12-11T12:00:00.000Z' }),
+    plan('four', 'yellow'),
+  ];
+  assert.equal(countUnlockedStars(plans), 2);
+});

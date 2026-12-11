@@ -26,6 +26,7 @@ export interface Plan {
   version?: number;
   isSynced?: boolean;
   deletedAt?: string;
+  cosmicStarAwardedAt?: string;
 }
 
 export interface WeekMetadata {
@@ -104,6 +105,7 @@ export interface AppSettings {
   localAIModel?: LocalAIModel;
   streakBest: number;
   streakDays: string[];
+  cosmicStarsEarned?: number;
   alarms?: Alarm[];
   updatedAt?: string;
 }

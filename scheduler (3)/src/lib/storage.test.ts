@@ -5,6 +5,12 @@ import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeS
 import { flushSyncQueue, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges } from './sync';
 import { Plan } from '../types';
 
+test('cosmic star total is preserved and invalid totals normalize to zero', () => {
+  assert.equal(normalizeSettings({ cosmicStarsEarned: 17 }).cosmicStarsEarned, 17);
+  assert.equal(normalizeSettings({ cosmicStarsEarned: -1 }).cosmicStarsEarned, 0);
+  assert.equal(defaultSettings.cosmicStarsEarned, 0);
+});
+
 test('none is a valid notification sound setting', () => {
   assert.equal(normalizeSettings({ notificationSound: 'none' }).notificationSound, 'none');
 });

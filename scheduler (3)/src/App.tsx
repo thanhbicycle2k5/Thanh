@@ -77,6 +77,8 @@ import {
   Pencil,
   Gamepad2,
   BellRing,
+  Orbit,
+  Sparkles,
 } from 'lucide-react';
 import { Calendar as CalendarUI } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
@@ -100,6 +102,7 @@ import { getRandomCatNewsReminder, getRandomNewsReopenPrompt, getRandomNewsResum
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
 import { getLeaderboardPeriodStarting, getLeaderboardScore, LEADERBOARD_PERIODS, LeaderboardPeriod, rankLeaderboardEntries, LeaderboardEntry } from './lib/leaderboard';
+import { countUnlockedStars, getCatLevel, getCatLevelProgress } from './lib/cosmicProgress';
 
 import { 
   Dialog,
@@ -132,6 +135,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 const LazyQuizGame = React.lazy(() => import('./components/QuizGame').then(({ QuizGame }) => ({ default: QuizGame })));
+const LazyCosmicJourney = React.lazy(() => import('./components/CosmicJourney').then(({ CosmicJourney }) => ({ default: CosmicJourney })));
 const CAT_APP_VISITED_KEY = 'scheduly_cat_app_visited_v1';
 const CAT_LAST_GREETING_AT_KEY = 'scheduly_cat_last_greeting_at_v1';
 
@@ -502,6 +506,8 @@ function PlannerApp() {
   const [isTodayPopoverOpen, setIsTodayPopoverOpen] = React.useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = React.useState(false);
   const [isQuizOpen, setIsQuizOpen] = React.useState(false);
+  const [isCosmicOpen, setIsCosmicOpen] = React.useState(false);
+  const closeCosmicJourney = React.useCallback(() => setIsCosmicOpen(false), []);
   const [openWeekPopoverKey, setOpenWeekPopoverKey] = React.useState<string | null>(null);
   const [isOnline, setIsOnline] = React.useState(navigator.onLine);
   const [streakTodayKey, setStreakTodayKey] = React.useState(() => getLocalDateKey(new Date()));
@@ -3157,6 +3163,8 @@ function PlannerApp() {
       startHour: typeof p.startHour === 'number' ? p.startHour : oldPlan?.startHour ?? 0,
       duration: typeof p.duration === 'number' ? p.duration : oldPlan?.duration ?? 1,
       color: p.color ?? oldPlan?.color ?? 'yellow',
+      cosmicStarAwardedAt: p.cosmicStarAwardedAt ?? oldPlan?.cosmicStarAwardedAt
+        ?? (p.color === 'green' || oldPlan?.color === 'green' ? new Date().toISOString() : undefined),
       notes: 'notes' in p ? p.notes : oldPlan?.notes,
       applyMode: p.applyMode ?? oldPlan?.applyMode ?? 'none',
       applyDays: p.applyDays ?? oldPlan?.applyDays,
@@ -3223,6 +3231,8 @@ function PlannerApp() {
     const normalized = markPlanForSync({
       ...p,
       id: p.id,
+      cosmicStarAwardedAt: p.cosmicStarAwardedAt
+        ?? (p.color === 'green' ? new Date().toISOString() : undefined),
       createdAt: p.createdAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       deviceId: p.deviceId || getDeviceId(),
@@ -3337,6 +3347,10 @@ function PlannerApp() {
   const countableWeekPlans = currentWeekPlans.filter((plan) => !plan.isSkipped);
   const totalPlansCount = countableWeekPlans.length;
   const completedPlansCount = countableWeekPlans.filter((plan) => plan.color === 'green').length;
+  const planStarCount = React.useMemo(() => countUnlockedStars(plans), [plans]);
+  const cosmicStarCount = Math.min(999_999, Math.max(settingsState.cosmicStarsEarned ?? 0, planStarCount));
+  const catLevel = getCatLevel(cosmicStarCount);
+  const catLevelProgress = getCatLevelProgress(cosmicStarCount);
   const weeklyProgressPercent = totalPlansCount > 0
     ? Math.round((completedPlansCount / totalPlansCount) * 100)
     : 0;
@@ -3345,6 +3359,14 @@ function PlannerApp() {
     () => calculateStreak(completedStreakDays, new Date(`${streakTodayKey}T12:00:00`), settingsState.streakDays),
     [completedStreakDays, settingsState.streakDays, streakTodayKey]
   );
+
+  React.useEffect(() => {
+    if (authLoading || syncing) return;
+    const storedStars = settingsState.cosmicStarsEarned ?? 0;
+    if (planStarCount > storedStars) {
+      handleUpdateSettings({ cosmicStarsEarned: planStarCount });
+    }
+  }, [authLoading, handleUpdateSettings, planStarCount, settingsState.cosmicStarsEarned, syncing]);
 
   React.useEffect(() => {
     const timer = window.setInterval(() => {
@@ -4227,6 +4249,16 @@ function PlannerApp() {
       {/* Floating UI Group */}
       <div className="fixed inset-x-0 bottom-0 z-50 pointer-events-none">
         <div className="fixed bottom-20 right-4 z-[9999] flex flex-col items-end gap-3 pointer-events-auto">
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => setIsCosmicOpen(true)}
+            className="flex h-12 w-12 items-center justify-center rounded-full border border-cyan-300/45 bg-background text-cyan-300 shadow-[0_0_22px_rgba(34,211,238,0.2)] transition-all hover:scale-110 hover:border-cyan-200 active:scale-95"
+            title={settingsState.language === 'vi' ? 'Mở vũ trụ 3D' : 'Open 3D universe'}
+            aria-label={settingsState.language === 'vi' ? 'Mở vũ trụ 3D' : 'Open 3D universe'}
+          >
+            <Orbit className="h-5 w-5" />
+          </button>
           <QuickNoteEditor
             uid={user?.uid ?? null}
             isMobile={isMobile}
@@ -4590,6 +4622,15 @@ function PlannerApp() {
                 transition={{ duration: 2.5, ease: 'easeInOut' }}
                 className="pointer-events-auto"
               >
+                <button
+                  type="button"
+                  className="mb-1 ml-auto flex items-center gap-1 rounded-full border border-amber-200/30 bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-amber-100 shadow-lg"
+                  onClick={() => setIsCosmicOpen(true)}
+                  aria-label={settingsState.language === 'vi' ? `Cấp mèo ${catLevel}, mở vũ trụ` : `Cat level ${catLevel}, open universe`}
+                  title={settingsState.language === 'vi' ? 'Cấp mèo' : 'Cat level'}
+                >
+                  <Sparkles className="h-3 w-3" />Lv. {catLevel}
+                </button>
                 <DynamicCat 
                   mood={catMoodOverride ?? catMood}
                   color={settingsState.catColor ?? 'yellow'}
@@ -5394,6 +5435,17 @@ function PlannerApp() {
           </div>
         </DialogContent>}
       </Dialog>
+      {isCosmicOpen && (
+        <React.Suspense fallback={<div className="fixed inset-0 z-[200] grid place-items-center bg-[#030615] text-sm text-cyan-100">{settingsState.language === 'vi' ? 'Đang mở vũ trụ...' : 'Opening universe...'}</div>}>
+          <LazyCosmicJourney
+            unlockedStars={cosmicStarCount}
+            catLevel={catLevel}
+            levelProgress={catLevelProgress}
+            language={settingsState.language}
+            onClose={closeCosmicJourney}
+          />
+        </React.Suspense>
+      )}
       {isQuizOpen && (
         <React.Suspense fallback={<div className="fixed inset-0 z-[120] grid place-items-center bg-background text-sm font-semibold text-muted-foreground">{settingsState.language === 'vi' ? 'Đang mở trò chơi...' : 'Loading game...'}</div>}>
           <LazyQuizGame
