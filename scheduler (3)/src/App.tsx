@@ -102,7 +102,7 @@ import { getRandomCatNewsReminder, getRandomNewsReopenPrompt, getRandomNewsResum
 import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
 import { getLeaderboardPeriodStarting, getLeaderboardScore, LEADERBOARD_PERIODS, LeaderboardPeriod, rankLeaderboardEntries, LeaderboardEntry } from './lib/leaderboard';
-import { countUnlockedStars, getCatLevel, getCatLevelProgress, getStarName } from './lib/cosmicProgress';
+import { countUnlockedStars, getCatLevel, getCatLevelProgress, getCatLevelProgressDetails } from './lib/cosmicProgress';
 import { getLevelStar } from './lib/levelStars';
 
 import { 
@@ -508,8 +508,7 @@ function PlannerApp() {
   const [isLeaderboardOpen, setIsLeaderboardOpen] = React.useState(false);
   const [isQuizOpen, setIsQuizOpen] = React.useState(false);
   const [isCosmicOpen, setIsCosmicOpen] = React.useState(false);
-  const [isStarCollectionOpen, setIsStarCollectionOpen] = React.useState(false);
-  const [visibleStarCount, setVisibleStarCount] = React.useState(50);
+  const [isLevelProgressOpen, setIsLevelProgressOpen] = React.useState(false);
   const closeCosmicJourney = React.useCallback(() => setIsCosmicOpen(false), []);
   const [openWeekPopoverKey, setOpenWeekPopoverKey] = React.useState<string | null>(null);
   const [isOnline, setIsOnline] = React.useState(navigator.onLine);
@@ -3421,10 +3420,8 @@ function PlannerApp() {
   const cosmicStarCount = Math.min(999_999, Math.max(settingsState.cosmicStarsEarned ?? 0, planStarCount));
   const catLevel = getCatLevel(cosmicStarCount);
   const catLevelProgress = getCatLevelProgress(cosmicStarCount);
-  const visibleStarIds = Array.from(
-    { length: Math.min(cosmicStarCount, visibleStarCount) },
-    (_, index) => cosmicStarCount - index,
-  );
+  const catLevelExperience = getCatLevelProgressDetails(cosmicStarCount);
+  const earnedLevelStars = Array.from({ length: catLevel }, (_, index) => getLevelStar(catLevel - index));
   const weeklyProgressPercent = totalPlansCount > 0
     ? Math.round((completedPlansCount / totalPlansCount) * 100)
     : 0;
@@ -4737,14 +4734,11 @@ function PlannerApp() {
                 <button
                   type="button"
                   className="mb-1 ml-auto flex items-center gap-1 rounded-full border border-amber-200/30 bg-slate-950/85 px-2 py-1 text-[10px] font-bold text-amber-100 shadow-lg"
-                  onClick={() => {
-                    setVisibleStarCount(50);
-                    setIsStarCollectionOpen(true);
-                  }}
-                  aria-label={settingsState.language === 'vi' ? `Cấp mèo ${catLevel}, xem sao đã nhận` : `Cat level ${catLevel}, view earned stars`}
+                  onClick={() => setIsLevelProgressOpen(true)}
+                  aria-label={settingsState.language === 'vi' ? `Cấp mèo ${catLevel}, xem tiến độ và sao cấp độ` : `Cat level ${catLevel}, view progress and level stars`}
                   title={settingsState.language === 'vi' ? 'Cấp mèo' : 'Cat level'}
                   aria-haspopup="dialog"
-                  aria-expanded={isStarCollectionOpen}
+                  aria-expanded={isLevelProgressOpen}
                 >
                   <Sparkles className="h-3 w-3" />Lv. {catLevel}
                 </button>
@@ -4809,42 +4803,58 @@ function PlannerApp() {
         />
       )}
 
-      <Dialog open={isStarCollectionOpen} onOpenChange={setIsStarCollectionOpen}>
-        {isStarCollectionOpen && <DialogContent className="max-w-md">
+      <Dialog open={isLevelProgressOpen} onOpenChange={setIsLevelProgressOpen}>
+        {isLevelProgressOpen && <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-amber-400" />
-              {settingsState.language === 'vi' ? 'Bộ sưu tập sao' : 'Star collection'}
+              {settingsState.language === 'vi' ? 'Tiến trình cấp độ' : 'Level progress'}
             </DialogTitle>
             <DialogDescription>
               {settingsState.language === 'vi'
-                ? `Mèo cấp ${catLevel} · ${cosmicStarCount.toLocaleString()} sao đã nhận`
-                : `Cat level ${catLevel} · ${cosmicStarCount.toLocaleString()} stars earned`}
+                ? `Bạn đã nhận ${catLevel} / 100 sao cấp độ`
+                : `You have earned ${catLevel} / 100 level stars`}
             </DialogDescription>
           </DialogHeader>
-          <div className="max-h-[min(55vh,26rem)] space-y-1 overflow-y-auto overscroll-contain pr-1">
-            {visibleStarIds.length > 0 ? visibleStarIds.map((starId) => (
-              <div key={starId} className="flex min-h-10 items-center gap-2 rounded-md border border-border/70 bg-muted/25 px-3 py-2 text-sm">
-                <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
-                <span className="w-16 shrink-0 font-mono text-xs text-muted-foreground">#{starId}</span>
-                <span className="min-w-0 truncate font-medium">{getStarName(starId)}</span>
-              </div>
-            )) : (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                {settingsState.language === 'vi' ? 'Chưa có sao nào được nhận.' : 'No stars earned yet.'}
-              </p>
-            )}
-          </div>
-          {visibleStarCount < cosmicStarCount && (
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full"
-              onClick={() => setVisibleStarCount((count) => count + 50)}
+          <div className="rounded-xl border border-border/70 bg-muted/25 p-4">
+            <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+              <span className="font-bold">Lv. {catLevel}</span>
+              <span className="text-right text-xs text-muted-foreground">
+                {catLevelExperience.maxed
+                  ? settingsState.language === 'vi' ? 'Đã đạt cấp tối đa' : 'Maximum level reached'
+                  : settingsState.language === 'vi'
+                    ? `${catLevelExperience.current} / ${catLevelExperience.required} sao để lên cấp tiếp`
+                    : `${catLevelExperience.current} / ${catLevelExperience.required} stars to next level`}
+              </span>
+            </div>
+            <div
+              className="h-2.5 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-label={settingsState.language === 'vi' ? 'Kinh nghiệm cấp độ' : 'Level experience'}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(catLevelProgress * 100)}
             >
-              {settingsState.language === 'vi' ? 'Xem thêm 50 sao' : 'Show 50 more stars'}
-            </Button>
-          )}
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-amber-300 transition-[width]"
+                style={{ width: `${Math.min(100, catLevelProgress * 100)}%` }}
+              />
+            </div>
+          </div>
+          <h3 className="text-sm font-semibold">
+            {settingsState.language === 'vi' ? 'Sao đã nhận qua từng level' : 'Stars earned by level'}
+          </h3>
+          <div className="max-h-[min(38vh,20rem)] space-y-1 overflow-y-auto overscroll-contain pr-1">
+            {earnedLevelStars.map((star) => (
+              <div key={star.level} className="flex min-h-10 items-center gap-2 rounded-md border border-border/70 bg-muted/25 px-3 py-2 text-sm">
+                <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
+                <span className="w-14 shrink-0 font-mono text-xs text-muted-foreground">Lv. {star.level}</span>
+                <span className="min-w-0 truncate font-medium">
+                  {settingsState.language === 'vi' ? star.name : star.nameEn}
+                </span>
+              </div>
+            ))}
+          </div>
         </DialogContent>}
       </Dialog>
 

@@ -354,6 +354,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         earnedLevelStars: 'sao cấp độ đã nhận',
         noLevelStars: 'Lên cấp để nhận sao chòm sao',
         viewConstellation: 'Xem chòm sao',
+        openTaskStarCollection: 'Mở bộ sưu tập sao task',
+        loadMoreTaskStars: 'Xem thêm 50 sao',
+        taskStarsEarned: 'sao task đã nhận',
         auto: 'Tự lái',
         manual: 'Điều khiển',
         empty: 'Hoàn thành task để mở khóa sao',
@@ -391,6 +394,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         earnedLevelStars: 'level stars earned',
         noLevelStars: 'Level up to earn constellation stars',
         viewConstellation: 'View constellation',
+        openTaskStarCollection: 'Open task star collection',
+        loadMoreTaskStars: 'Show 50 more stars',
+        taskStarsEarned: 'task stars earned',
         auto: 'Auto-pilot',
         manual: 'Manual',
         empty: 'Complete tasks to unlock stars',
@@ -447,6 +453,8 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
   const [orbitReversed, setOrbitReversed] = React.useState(false);
   const [selectedStar, setSelectedStar] = React.useState<HoveredStar | null>(null);
   const [selectedLevelStar, setSelectedLevelStar] = React.useState<LevelStar | null>(null);
+  const [isTaskStarCollectionOpen, setIsTaskStarCollectionOpen] = React.useState(false);
+  const [visibleTaskStarCount, setVisibleTaskStarCount] = React.useState(50);
   const [hoveredStar, setHoveredStar] = React.useState<HoveredStar | null>(null);
   const [sceneReady, setSceneReady] = React.useState(false);
   const [sceneError, setSceneError] = React.useState(false);
@@ -1210,9 +1218,10 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
       ? labels.long
       : labels.work;
 
-  const displayedStars = Array.from(
-    { length: Math.min(unlockedStars, 6) },
-    (_, index) => unlockedStars - index,
+  const taskStarCount = Math.min(MAX_COSMIC_STARS, Math.max(0, Math.floor(unlockedStars)));
+  const displayedTaskStars = Array.from(
+    { length: Math.min(taskStarCount, visibleTaskStarCount) },
+    (_, index) => taskStarCount - index,
   );
   const unlockedLevelStarCount = Math.min(100, Math.max(0, Math.floor(unlockedLevelStars)));
   const displayedLevelStars = Array.from(
@@ -1309,26 +1318,22 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         <div className="my-3 border-t border-white/10" />
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 className="text-xs font-bold">{labels.stars}</h2>
-          <span className="text-[10px] text-cyan-100">{unlockedStars.toLocaleString()}</span>
+          <span className="text-[10px] text-cyan-100">{taskStarCount.toLocaleString()}</span>
         </div>
-        {displayedStars.length ? (
-          <ul className="space-y-1">
-            {displayedStars.map((starId) => (
-              <li key={starId}>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors hover:bg-white/10"
-                  onClick={() => setSelectedStar({ id: starId, name: getStarName(starId), unlocked: true, x: 0, y: 0 })}
-                >
-                  <Sparkles className="h-3 w-3 shrink-0 text-amber-200" />
-                  <span className="min-w-0 truncate">#{starId} · {getStarName(starId)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-[11px] text-slate-400">{labels.empty}</p>
-        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-auto w-full justify-start whitespace-normal border-white/15 bg-white/5 px-2 py-1.5 text-left text-[10px] text-white hover:bg-white/10 hover:text-white"
+          onClick={() => {
+            setVisibleTaskStarCount(50);
+            setIsTaskStarCollectionOpen(true);
+          }}
+          aria-label={labels.openTaskStarCollection}
+        >
+          <Sparkles className="mr-1.5 h-3 w-3 shrink-0 text-amber-200" />
+          {labels.openTaskStarCollection}
+        </Button>
       </aside>
 
       {hoveredStar && (
@@ -1424,6 +1429,90 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
                 title={isVietnamese ? selectedLevelStar.name : selectedLevelStar.nameEn}
                 className="mx-auto w-full max-w-[18rem]"
               />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {isTaskStarCollectionOpen && (
+          <motion.div
+            className="absolute inset-0 z-30 grid place-items-center bg-slate-950/75 p-4 backdrop-blur-sm"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            onClick={() => setIsTaskStarCollectionOpen(false)}
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="task-star-collection-title"
+              className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl border border-cyan-100/20 bg-[#080d25]/95 p-4 shadow-2xl shadow-cyan-950/40 sm:p-5"
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.98, y: 8 }}
+              transition={{ duration: 0.25, ease: 'easeOut' }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="mb-1 flex items-start justify-between gap-3">
+                <h2 id="task-star-collection-title" className="flex items-center gap-2 text-base font-bold text-white">
+                  <Sparkles className="h-4 w-4 shrink-0 text-amber-300" />
+                  {labels.stars}
+                </h2>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="-mr-2 -mt-2 h-8 w-8 text-slate-300 hover:bg-white/10 hover:text-white"
+                  onClick={() => setIsTaskStarCollectionOpen(false)}
+                  aria-label={labels.close}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              <p className="mb-3 text-xs text-slate-300">
+                {taskStarCount.toLocaleString()} {labels.taskStarsEarned}
+              </p>
+              <div
+                className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pr-1"
+                style={{ maxHeight: 'min(60vh, 32rem)' }}
+                onScroll={(event) => {
+                  const element = event.currentTarget;
+                  if (element.scrollTop + element.clientHeight >= element.scrollHeight - 48
+                    && visibleTaskStarCount < taskStarCount) {
+                    setVisibleTaskStarCount((count) => Math.min(taskStarCount, count + 50));
+                  }
+                }}
+              >
+                {displayedTaskStars.length ? displayedTaskStars.map((starId) => (
+                  <button
+                    key={starId}
+                    type="button"
+                    className="flex min-h-10 w-full items-center gap-2 rounded-md border border-white/10 bg-white/5 px-3 py-2 text-left text-xs transition-colors hover:bg-white/10"
+                    onClick={() => {
+                      setSelectedStar({ id: starId, name: getStarName(starId), unlocked: true, x: 0, y: 0 });
+                      setIsTaskStarCollectionOpen(false);
+                    }}
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0 text-amber-300" />
+                    <span className="w-16 shrink-0 font-mono text-[10px] text-slate-400">#{starId}</span>
+                    <span className="min-w-0 truncate font-medium text-slate-100">{getStarName(starId)}</span>
+                  </button>
+                )) : (
+                  <p className="py-8 text-center text-sm text-slate-400">{labels.empty}</p>
+                )}
+              </div>
+              {visibleTaskStarCount < taskStarCount && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-3 w-full border-white/15 bg-white/5 text-white hover:bg-white/10 hover:text-white"
+                  onClick={() => setVisibleTaskStarCount((count) => Math.min(taskStarCount, count + 50))}
+                >
+                  {labels.loadMoreTaskStars}
+                </Button>
+              )}
             </motion.div>
           </motion.div>
         )}

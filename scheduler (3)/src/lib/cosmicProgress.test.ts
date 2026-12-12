@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { countUnlockedStars, getCatLevel, getCatLevelProgress, getStarIdAtOffset, getStarName } from './cosmicProgress';
+import { countUnlockedStars, getCatLevel, getCatLevelProgress, getCatLevelProgressDetails, getStarIdAtOffset, getStarName } from './cosmicProgress';
 import type { Plan } from '../types';
 
 const plan = (id: string, color: Plan['color'], overrides: Partial<Plan> = {}): Plan => ({
@@ -25,6 +25,13 @@ test('level progress stays within the current level and completes at the cap', (
   assert.equal(getCatLevelProgress(0), 0);
   assert.ok(getCatLevelProgress(100) > 0);
   assert.equal(getCatLevelProgress(3_000), 1);
+});
+
+test('level experience reports current progress and required stars for each level', () => {
+  assert.deepEqual(getCatLevelProgressDetails(0), { current: 0, required: 31, maxed: false });
+  assert.deepEqual(getCatLevelProgressDetails(30), { current: 30, required: 31, maxed: false });
+  assert.deepEqual(getCatLevelProgressDetails(31), { current: 0, required: 30, maxed: false });
+  assert.deepEqual(getCatLevelProgressDetails(3_000), { current: 0, required: 0, maxed: true });
 });
 
 test('star names are stable, unique by ID, and cover the full catalog range', () => {

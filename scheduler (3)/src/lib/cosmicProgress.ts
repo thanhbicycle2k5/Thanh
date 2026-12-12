@@ -74,12 +74,27 @@ export const getCatLevelProgress = (completedTaskCount: number) => {
   const taskCount = Number.isFinite(completedTaskCount)
     ? Math.max(0, Math.floor(completedTaskCount))
     : 0;
-  if (taskCount >= TASKS_FOR_MAX_CAT_LEVEL) return 1;
+  const details = getCatLevelProgressDetails(taskCount);
+  return details.maxed ? 1 : details.current / details.required;
+};
 
+export const getCatLevelProgressDetails = (completedTaskCount: number) => {
+  const taskCount = Number.isFinite(completedTaskCount)
+    ? Math.max(0, Math.floor(completedTaskCount))
+    : 0;
   const level = getCatLevel(taskCount);
+  if (level >= MAX_CAT_LEVEL) {
+    return { current: 0, required: 0, maxed: true };
+  }
+
   const levelStart = Math.ceil(((level - 1) * TASKS_FOR_MAX_CAT_LEVEL) / (MAX_CAT_LEVEL - 1));
   const nextLevelAt = Math.ceil((level * TASKS_FOR_MAX_CAT_LEVEL) / (MAX_CAT_LEVEL - 1));
-  return (taskCount - levelStart) / (nextLevelAt - levelStart);
+  const required = nextLevelAt - levelStart;
+  return {
+    current: Math.min(required, Math.max(0, taskCount - levelStart)),
+    required,
+    maxed: false,
+  };
 };
 
 export const getStarName = (starId: number) => {
