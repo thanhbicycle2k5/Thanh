@@ -217,6 +217,30 @@ export async function playCompletionMelody() {
   }
 }
 
+export async function playStarSparkleSound() {
+  try {
+    const ctx = await getAudioContext();
+    const now = ctx.currentTime;
+    [0, 0.1, 0.22].forEach((offset, index) => {
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const startAt = now + offset;
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(1500 + index * 480, startAt);
+      oscillator.frequency.exponentialRampToValueAtTime(900 + index * 260, startAt + 0.16);
+      gain.gain.setValueAtTime(0, startAt);
+      gain.gain.linearRampToValueAtTime(0.09, startAt + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.2);
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + 0.22);
+    });
+  } catch (error) {
+    console.error('Failed to play star sparkle sound:', error);
+  }
+}
+
 let logoClickAudio: HTMLAudioElement | null = null;
 
 export async function playLogoClick() {

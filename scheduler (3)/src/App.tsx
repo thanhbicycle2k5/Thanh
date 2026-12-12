@@ -23,7 +23,7 @@ import { auth, db, signInWithGoogle, signOutUser, clearAuthState, onAuthChanged,
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import { PRESET_TRACKS } from './lib/musicTracks';
 import { listCustomTracks, saveCustomTrack, removeCustomTrack, loadMusicPlayerState, saveMusicPlayerState, resetMusicPlayerState, getNextTrackId } from './lib/musicPlayer';
-import { playNotificationSound, playCompletionMelody, playMeow, playLogoClick } from './lib/sounds';
+import { playNotificationSound, playCompletionMelody, playMeow, playLogoClick, playStarSparkleSound } from './lib/sounds';
 import { getPlanStartDate, isPlanPastEndGracePeriod, isReminderStillRelevant } from './lib/taskTime';
 import { calculatePomodoroRemainingSeconds, shouldStartPomodoroMusic } from './lib/pomodoro';
 import { calculateStreak, getCompletedDayKeys, getLocalDateKey, getPlanLocalDateKey, isPlanOnLocalDate } from './lib/streak';
@@ -103,6 +103,7 @@ import { checkLocalAI, LOCAL_AI_MODEL } from './services/localAI';
 import { getOnDeviceAIModelName, getOnDeviceAIUnavailableReason, isOnDeviceAIModelCached, prepareOnDeviceAI } from './services/onDeviceAI';
 import { getLeaderboardPeriodStarting, getLeaderboardScore, LEADERBOARD_PERIODS, LeaderboardPeriod, rankLeaderboardEntries, LeaderboardEntry } from './lib/leaderboard';
 import { countUnlockedStars, getCatLevel, getCatLevelProgress, getStarName } from './lib/cosmicProgress';
+import { getLevelStar } from './lib/levelStars';
 
 import { 
   Dialog,
@@ -651,8 +652,16 @@ function PlannerApp() {
   const [showCelebration, setShowCelebration] = React.useState(0);
   const [streakSplash, setStreakSplash] = React.useState(false);
   const [catMoodOverride, setCatMoodOverride] = React.useState<CatMood | null>(null);
-  const [speechBubble, setSpeechBubble] = React.useState<{ id: string; text: string; status: SchedulyStatus; resumeNews: boolean } | null>(null);
+  const [speechBubble, setSpeechBubble] = React.useState<{
+    id: string;
+    text: string;
+    status: SchedulyStatus;
+    resumeNews: boolean;
+    action?: { label: string; onClick: () => void };
+  } | null>(null);
   const speechBubbleRef = React.useRef(speechBubble);
+  const lastObservedCatLevelRef = React.useRef<number | null>(null);
+  const lastObservedCatLevelUidRef = React.useRef<string | null>(null);
   const catClickTimeoutRef = React.useRef<number | null>(null);
   const lastPomodoroMusicTrackRef = React.useRef<string | null>(null);
   const lastCatQuoteIdRef = React.useRef<number | undefined>(undefined);
@@ -3427,6 +3436,42 @@ function PlannerApp() {
 
   React.useEffect(() => {
     if (authLoading || syncing) return;
+
+    if (lastObservedCatLevelUidRef.current !== activeUid) {
+      lastObservedCatLevelUidRef.current = activeUid;
+      lastObservedCatLevelRef.current = catLevel;
+      return;
+    }
+
+    const previousLevel = lastObservedCatLevelRef.current;
+    lastObservedCatLevelRef.current = catLevel;
+    if (previousLevel === null || catLevel <= previousLevel) return;
+
+    const levelStar = getLevelStar(catLevel);
+    if (settingsState.catEnabled === false) return;
+
+    setCatMoodOverride('celebrating');
+    playMeow();
+    void playStarSparkleSound();
+    window.setTimeout(() => setCatMoodOverride(null), 3000);
+    const name = settingsState.displayName.trim() || (settingsState.language === 'vi' ? 'bạn' : 'there');
+    const isVietnamese = settingsState.language === 'vi';
+    setSpeechBubble({
+      id: `level-star-${catLevel}-${Date.now()}`,
+      text: isVietnamese
+        ? `${name} ơi, chúc mừng bạn lên level ${catLevel} và nhận được ${levelStar.name}! Hãy vào vũ trụ để xem thành quả nhé.`
+        : `Congratulations, ${name}! You reached level ${catLevel} and earned the ${levelStar.nameEn}. Visit the universe to see it!`,
+      status: 'complete',
+      resumeNews: false,
+      action: {
+        label: isVietnamese ? 'Vào vũ trụ' : 'Open universe',
+        onClick: () => setIsCosmicOpen(true),
+      },
+    });
+  }, [activeUid, authLoading, catLevel, settingsState.catEnabled, settingsState.displayName, settingsState.language, syncing]);
+
+  React.useEffect(() => {
+    if (authLoading || syncing) return;
     const storedStars = settingsState.cosmicStarsEarned ?? 0;
     if (planStarCount > storedStars) {
       handleUpdateSettings({ cosmicStarsEarned: planStarCount });
@@ -4678,6 +4723,8 @@ function PlannerApp() {
                     duration={5000}
                     className=""
                     onClose={handleSpeechBubbleClose}
+                    actionLabel={speechBubble.action?.label}
+                    onAction={speechBubble.action?.onClick}
                   />
                 </div>
               )}
@@ -5548,6 +5595,7 @@ function PlannerApp() {
         <React.Suspense fallback={<div className="fixed inset-0 z-[200] grid place-items-center bg-[#030615] text-sm text-cyan-100">{settingsState.language === 'vi' ? 'Đang mở vũ trụ...' : 'Opening universe...'}</div>}>
           <LazyCosmicJourney
             unlockedStars={cosmicStarCount}
+            unlockedLevelStars={catLevel}
             catLevel={catLevel}
             levelProgress={catLevelProgress}
             language={settingsState.language}

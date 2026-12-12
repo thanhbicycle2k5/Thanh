@@ -1,5 +1,6 @@
 import * as React from 'react';
 import * as THREE from 'three';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -21,12 +22,16 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getStarIdAtOffset, getStarName, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
+import { getLevelStar, type LevelStar } from '../lib/levelStars';
+import { LevelStarConstellation } from './LevelStarConstellation';
+import { playStarSparkleSound } from '../lib/sounds';
 import type { Language } from '../types';
 
 type CosmicPomodoroMode = 'work' | 'short' | 'long';
 
 interface CosmicJourneyProps {
   unlockedStars: number;
+  unlockedLevelStars: number;
   catLevel: number;
   levelProgress: number;
   language: Language;
@@ -104,6 +109,20 @@ const COSMIC_MUSIC_TRACKS = [
   '/music/sleep.oga',
   '/music/spiritual-ambient.ogg',
 ];
+
+const LEVEL_STAR_COLORS: Record<LevelStar['themeId'], string> = {
+  start: '#67e8f9',
+  focus: '#a5b4fc',
+  completion: '#fbbf24',
+  discipline: '#c4b5fd',
+  persistence: '#86efac',
+  streak: '#fb923c',
+  goal: '#f472b6',
+  breakthrough: '#fda4af',
+  inspiration: '#c4b5fd',
+  guidance: '#fde68a',
+  task2goal: '#fcd34d',
+};
 
 const createBodyTexture = (body: PlanetConfig) => {
   const canvas = document.createElement('canvas');
@@ -324,13 +343,17 @@ const nebulaFragmentShader = `
   }
 `;
 
-export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language, pomodoroRunning, pomodoroHasStarted, pomodoroSecondsLeft, pomodoroMode, onTogglePomodoro, onResetPomodoro, onSwitchPomodoroMode, onClose }: CosmicJourneyProps) {
+export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, levelProgress, language, pomodoroRunning, pomodoroHasStarted, pomodoroSecondsLeft, pomodoroMode, onTogglePomodoro, onResetPomodoro, onSwitchPomodoroMode, onClose }: CosmicJourneyProps) {
   const isVietnamese = language === 'vi';
   const labels = isVietnamese
     ? {
         title: 'Vũ trụ Task2Goal',
         level: 'Cấp mèo',
         stars: 'Bộ sưu tập sao',
+        levelStars: 'Sao cấp độ',
+        earnedLevelStars: 'sao cấp độ đã nhận',
+        noLevelStars: 'Lên cấp để nhận sao chòm sao',
+        viewConstellation: 'Xem chòm sao',
         auto: 'Tự lái',
         manual: 'Điều khiển',
         empty: 'Hoàn thành task để mở khóa sao',
@@ -364,6 +387,10 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         title: 'Task2Goal Universe',
         level: 'Cat level',
         stars: 'Star collection',
+        levelStars: 'Level stars',
+        earnedLevelStars: 'level stars earned',
+        noLevelStars: 'Level up to earn constellation stars',
+        viewConstellation: 'View constellation',
         auto: 'Auto-pilot',
         manual: 'Manual',
         empty: 'Complete tasks to unlock stars',
@@ -398,6 +425,8 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const chunksRef = React.useRef<StarChunk[]>([]);
   const cameraRef = React.useRef<THREE.PerspectiveCamera | null>(null);
+  const levelStarPointsRef = React.useRef<THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null>(null);
+  const unlockedLevelStarsRef = React.useRef(unlockedLevelStars);
   const planetLabelRefs = React.useRef(new Map<string, HTMLDivElement>());
   const sunLabelRef = React.useRef<HTMLDivElement>(null);
   const audioContextRef = React.useRef<AudioContext | null>(null);
@@ -409,6 +438,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const unlockedStarsRef = React.useRef(unlockedStars);
   const pointerRef = React.useRef({ x: 0, y: 0, down: false, lastX: 0, lastY: 0, moved: false });
   const hoveredRef = React.useRef<HoveredStar | null>(null);
+  const hoveredLevelStarRef = React.useRef<number | null>(null);
   const keysRef = React.useRef(new Set<string>());
   const autoPilotRef = React.useRef(true);
   const autoPilotRecenterRef = React.useRef(true);
@@ -416,6 +446,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const [autoPilot, setAutoPilot] = React.useState(true);
   const [orbitReversed, setOrbitReversed] = React.useState(false);
   const [selectedStar, setSelectedStar] = React.useState<HoveredStar | null>(null);
+  const [selectedLevelStar, setSelectedLevelStar] = React.useState<LevelStar | null>(null);
   const [hoveredStar, setHoveredStar] = React.useState<HoveredStar | null>(null);
   const [sceneReady, setSceneReady] = React.useState(false);
   const [sceneError, setSceneError] = React.useState(false);
@@ -614,6 +645,29 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   }, [unlockedStars]);
 
   React.useEffect(() => {
+    unlockedLevelStarsRef.current = unlockedLevelStars;
+    const points = levelStarPointsRef.current;
+    if (!points) return;
+
+    const colors = points.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const colorArray = colors.array as Float32Array;
+    for (let level = 1; level <= 100; level++) {
+      const color = level <= unlockedLevelStars
+        ? new THREE.Color(LEVEL_STAR_COLORS[getLevelStar(level).themeId])
+        : new THREE.Color('#000000');
+      color.toArray(colorArray, (level - 1) * 3);
+    }
+    colors.needsUpdate = true;
+  }, [unlockedLevelStars]);
+
+  React.useEffect(() => {
+    if (!selectedLevelStar) return;
+    void playStarSparkleSound();
+    const timeout = window.setTimeout(() => setSelectedLevelStar(null), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [selectedLevelStar]);
+
+  React.useEffect(() => {
     const canvas = canvasRef.current;
     const viewport = viewportRef.current;
     if (!canvas || !viewport) return;
@@ -749,6 +803,43 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
 
       starScene.add(solarSystem);
 
+      const levelStarPositions = new Float32Array(100 * 3);
+      const levelStarColors = new Float32Array(100 * 3);
+      const levelStarGoldenAngle = Math.PI * (3 - Math.sqrt(5));
+      for (let index = 0; index < 100; index++) {
+        const vertical = 1 - 2 * ((index + 0.5) / 100);
+        const horizontalRadius = Math.sqrt(1 - vertical * vertical);
+        const angle = index * levelStarGoldenAngle;
+        const radius = 760;
+        levelStarPositions[index * 3] = Math.cos(angle) * horizontalRadius * radius;
+        levelStarPositions[index * 3 + 1] = vertical * radius;
+        levelStarPositions[index * 3 + 2] = Math.sin(angle) * horizontalRadius * radius;
+        const level = index + 1;
+        const color = level <= unlockedLevelStarsRef.current
+          ? new THREE.Color(LEVEL_STAR_COLORS[getLevelStar(level).themeId])
+          : new THREE.Color('#000000');
+        color.toArray(levelStarColors, index * 3);
+      }
+
+      const levelStarGeometry = new THREE.BufferGeometry();
+      levelStarGeometry.setAttribute('position', new THREE.BufferAttribute(levelStarPositions, 3));
+      levelStarGeometry.setAttribute('color', new THREE.BufferAttribute(levelStarColors, 3));
+      const levelStarMaterial = new THREE.PointsMaterial({
+        size: 12,
+        sizeAttenuation: true,
+        vertexColors: true,
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const levelStarPoints = new THREE.Points(levelStarGeometry, levelStarMaterial);
+      levelStarPoints.userData.isLevelStar = true;
+      starScene.add(levelStarPoints);
+      levelStarPointsRef.current = levelStarPoints;
+      solarGeometries.push(levelStarGeometry);
+      solarMaterials.push(levelStarMaterial);
+
       const chunkCount = compact ? 4 : lowEnd ? 4 : 5;
       const starsPerChunk = compact ? 5_000 : lowEnd ? 10_000 : 16_000;
       const starMaterial = new THREE.PointsMaterial({
@@ -834,13 +925,28 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         pointerRef.current.x = ndcX;
         pointerRef.current.y = ndcY;
         raycaster.setFromCamera({ x: ndcX, y: ndcY }, starCamera);
-        const hit = raycaster.intersectObjects(chunks.map(({ points }) => points), false)[0];
+        const hit = raycaster
+          .intersectObjects([...chunks.map(({ points }) => points), levelStarPoints], false)
+          .find((intersection) => intersection.object !== levelStarPoints
+            || (intersection.index !== undefined && intersection.index + 1 <= unlockedLevelStarsRef.current));
         if (!hit || hit.index === undefined) {
+          hoveredLevelStarRef.current = null;
           hoveredRef.current = null;
           setHoveredStar(null);
+          canvas.style.cursor = '';
           return;
         }
 
+        if (hit.object === levelStarPoints) {
+          const level = hit.index + 1;
+          hoveredRef.current = null;
+          setHoveredStar(null);
+          hoveredLevelStarRef.current = level <= unlockedLevelStarsRef.current ? level : null;
+          canvas.style.cursor = hoveredLevelStarRef.current ? 'pointer' : '';
+          return;
+        }
+
+        hoveredLevelStarRef.current = null;
         const startId = Number(hit.object.userData.starStartId);
         const id = getStarIdAtOffset(startId, hit.index);
         const nextStar = {
@@ -851,6 +957,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
           y: event.clientY,
         };
         hoveredRef.current = nextStar;
+        canvas.style.cursor = nextStar.unlocked ? 'pointer' : '';
         setHoveredStar((current) => current?.id === id ? current : nextStar);
       };
 
@@ -889,14 +996,20 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         pointerRef.current.lastY = event.clientY;
       };
       const onPointerUp = (event: PointerEvent) => {
-        if (!pointerRef.current.moved && hoveredRef.current) setSelectedStar(hoveredRef.current);
+        if (!pointerRef.current.moved && hoveredLevelStarRef.current !== null) {
+          setSelectedLevelStar(getLevelStar(hoveredLevelStarRef.current));
+        } else if (!pointerRef.current.moved && hoveredRef.current) {
+          setSelectedStar(hoveredRef.current);
+        }
         pointerRef.current.down = false;
         if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
       };
       const onPointerLeave = () => {
         if (!pointerRef.current.down) {
+          hoveredLevelStarRef.current = null;
           hoveredRef.current = null;
           setHoveredStar(null);
+          canvas.style.cursor = '';
         }
       };
       const onWheel = (event: WheelEvent) => {
@@ -1027,6 +1140,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         backgroundMaterial.dispose();
         renderer.dispose();
         chunksRef.current = [];
+        levelStarPointsRef.current = null;
         cameraRef.current = null;
       };
     } catch (error) {
@@ -1037,6 +1151,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
       solarTextures.forEach((texture) => texture.dispose());
       backgroundQuad.geometry.dispose();
       backgroundMaterial.dispose();
+      levelStarPointsRef.current = null;
     }
   }, [onClose]);
 
@@ -1098,6 +1213,11 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const displayedStars = Array.from(
     { length: Math.min(unlockedStars, 6) },
     (_, index) => unlockedStars - index,
+  );
+  const unlockedLevelStarCount = Math.min(100, Math.max(0, Math.floor(unlockedLevelStars)));
+  const displayedLevelStars = Array.from(
+    { length: unlockedLevelStarCount },
+    (_, index) => getLevelStar(unlockedLevelStarCount - index),
   );
 
   return (
@@ -1162,7 +1282,31 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         </Button>
       </header>
 
-      <aside className="absolute right-3 top-24 z-10 hidden max-h-[45vh] w-56 overflow-y-auto rounded-xl border border-white/15 bg-[#080d25]/70 p-3 backdrop-blur-md sm:block">
+      <aside className="absolute right-3 top-24 z-10 max-h-[45vh] w-56 overflow-y-auto rounded-xl border border-white/15 bg-[#080d25]/80 p-3 backdrop-blur-md">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="text-xs font-bold">{labels.levelStars}</h2>
+          <span className="text-[10px] text-cyan-100">{unlockedLevelStarCount} / 100</span>
+        </div>
+        {displayedLevelStars.length ? (
+          <ul className="space-y-1">
+            {displayedLevelStars.map((star) => (
+              <li key={star.level}>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors hover:bg-white/10"
+                  onClick={() => setSelectedLevelStar(star)}
+                  aria-label={`${labels.viewConstellation}: ${star.name}`}
+                >
+                  <Sparkles className="h-3 w-3 shrink-0 text-amber-200" />
+                  <span className="min-w-0 truncate">Lv. {star.level} · {isVietnamese ? star.name : star.nameEn}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[11px] text-slate-400">{labels.noLevelStars}</p>
+        )}
+        <div className="my-3 border-t border-white/10" />
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 className="text-xs font-bold">{labels.stars}</h2>
           <span className="text-[10px] text-cyan-100">{unlockedStars.toLocaleString()}</span>
@@ -1239,6 +1383,51 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
           </div>
         </div>
       )}
+
+      <AnimatePresence>
+        {selectedLevelStar && (
+          <motion.div
+            className="absolute inset-0 z-30 grid place-items-center bg-slate-950/75 p-4 backdrop-blur-sm"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.45 }}
+            onClick={() => setSelectedLevelStar(null)}
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="level-star-title"
+              className="relative w-full max-w-sm rounded-2xl border border-cyan-100/20 bg-[#080d25]/95 p-5 text-center shadow-2xl shadow-cyan-950/40"
+              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.45, ease: 'easeOut' }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="absolute right-3 top-3 rounded-md p-1 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+                onClick={() => setSelectedLevelStar(null)}
+                aria-label={labels.close}
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-200">
+                Level {selectedLevelStar.level}
+              </div>
+              <h2 id="level-star-title" className="mb-3 text-lg font-bold text-amber-100">
+                {isVietnamese ? selectedLevelStar.name : selectedLevelStar.nameEn}
+              </h2>
+              <LevelStarConstellation
+                themeId={selectedLevelStar.themeId}
+                title={isVietnamese ? selectedLevelStar.name : selectedLevelStar.nameEn}
+                className="mx-auto w-full max-w-[18rem]"
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <footer className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:items-end sm:justify-between sm:p-5">
         <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-white/15 bg-[#080d25]/75 p-1 backdrop-blur-md">
