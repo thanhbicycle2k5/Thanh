@@ -47,17 +47,17 @@ const STAR_QUALITIES = [
 ];
 
 const STAR_HUES = [
-  'Ánh Bạc', 'Sắc Lam', 'Màu Ngọc', 'Ánh Vàng', 'Sắc Hồng', 'Màu Ngà', 'Ánh Tím', 'Sắc Lục',
-  'Màu San Hô', 'Ánh Ngọc', 'Sắc Bình Minh', 'Màu Hoàng Hôn', 'Ánh Băng', 'Sắc Đại Dương', 'Màu Hoa Đào', 'Ánh Cực Quang',
-  'Sắc Thiên Thanh', 'Màu Hổ Phách', 'Ánh Trăng', 'Sắc Mây', 'Màu Pha Lê', 'Ánh Lửa', 'Sắc Sương', 'Màu Thiên Hà',
-  'Ánh Sao Mai', 'Sắc Lá Non', 'Màu Cánh Sen', 'Ánh San Hô', 'Sắc Mật Ong', 'Màu Bạc Hà', 'Ánh Bình Minh', 'Sắc Hoàng Kim',
+  'Bạc', 'Lam', 'Ngọc', 'Vàng', 'Hồng', 'Ngà', 'Tím', 'Lục',
+  'San Hô', 'Bích', 'Bình Minh', 'Hoàng Hôn', 'Băng', 'Đại Dương', 'Hoa Đào', 'Cực Quang',
+  'Thiên Thanh', 'Hổ Phách', 'Trăng', 'Mây', 'Pha Lê', 'Lửa', 'Sương', 'Thiên Hà',
+  'Sao Mai', 'Lá Non', 'Cánh Sen', 'Cam', 'Mật Ong', 'Bạc Hà', 'Rêu', 'Hoàng Kim',
 ];
 
 const STAR_REALMS = [
-  'Tinh Vân', 'Ngân Hà', 'Dải Ngân Hà', 'Thiên Hà', 'Vòm Trời', 'Cực Quang', 'Thái Dương', 'Nguyệt Cung',
-  'Biển Sao', 'Đám Mây', 'Vùng Sáng', 'Cõi Mộng', 'Chòm Sao', 'Quỹ Đạo', 'Khoảng Không', 'Miền Xa',
-  'Vườn Sao', 'Đảo Trời', 'Cung Trăng', 'Dòng Ngân', 'Miền Sương', 'Thung Lũng', 'Cánh Đồng', 'Bến Mây',
-  'Rừng Ánh Sáng', 'Đỉnh Trời', 'Miền Cực Bắc', 'Miền Cực Nam', 'Cổng Trời', 'Đường Chân Trời', 'Vực Thẳm', 'Xứ Sở Mây',
+  'Nguyệt', 'Ngân Hà', 'Thiên Hà', 'Nhật', 'Vân', 'Thần', 'Quang', 'Trời',
+  'Mây', 'Sao Mai', 'Sao Hôm', 'Cực Quang', 'Dải Ngân', 'Quỹ Đạo', 'Không Gian', 'Vũ Trụ',
+  'Nguyệt Cung', 'Thái Dương', 'Tinh Tú', 'Sao Chổi', 'Hành Tinh', 'Chòm Sao', 'Bắc Đẩu', 'Nam Tào',
+  'Cõi Mộng', 'Cõi Xa', 'Hư Không', 'Thiên Cung', 'Ngọc Hành', 'Vệ Nữ', 'Ngân', 'Cực Bắc',
 ];
 
 export const getCatLevel = (completedTaskCount: number) => {
