@@ -324,6 +324,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         resume: 'Tiếp tục',
         loading: 'Đang khởi tạo vũ trụ',
         sceneError: 'Không thể khởi tạo chế độ 3D trên thiết bị này.',
+        reverseOrbit: 'Đảo chiều quay',
       }
     : {
         title: 'Task2Goal Universe',
@@ -355,6 +356,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         resume: 'Resume',
         loading: 'Preparing the universe',
         sceneError: '3D mode could not start on this device.',
+        reverseOrbit: 'Reverse orbit',
       };
 
   const viewportRef = React.useRef<HTMLDivElement>(null);
@@ -372,7 +374,10 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const hoveredRef = React.useRef<HoveredStar | null>(null);
   const keysRef = React.useRef(new Set<string>());
   const autoPilotRef = React.useRef(true);
+  const autoPilotRecenterRef = React.useRef(true);
+  const orbitDirectionRef = React.useRef(1);
   const [autoPilot, setAutoPilot] = React.useState(true);
+  const [orbitReversed, setOrbitReversed] = React.useState(false);
   const [selectedStar, setSelectedStar] = React.useState<HoveredStar | null>(null);
   const [hoveredStar, setHoveredStar] = React.useState<HoveredStar | null>(null);
   const [sceneReady, setSceneReady] = React.useState(false);
@@ -547,6 +552,8 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     let elapsed = 0;
     let dragStartX = 0;
     let dragStartY = 0;
+    let autoPilotInitialized = false;
+    let autoPilotAngle = 0.35;
     let pointerRaycastFrame = 0;
     let lastPointerRaycastTime = 0;
     let latestPointerEvent: PointerEvent | null = null;
@@ -892,14 +899,21 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         });
 
         if (autoPilotRef.current) {
-          const orbitAngle = elapsed * 0.045;
-          const orbitRadius = 1050 + elapsed * 0.12;
-          starCamera.position.set(
-            Math.sin(orbitAngle) * orbitRadius,
-            Math.sin(orbitAngle * 0.55) * 56 + elapsed * 0.025,
-            Math.cos(orbitAngle) * orbitRadius,
-          );
-          const neededFarPlane = Math.ceil((orbitRadius + 1500) / 500) * 500;
+          if (!autoPilotInitialized || autoPilotRecenterRef.current) {
+            autoPilotAngle = Math.atan2(starCamera.position.x, starCamera.position.z);
+            autoPilotInitialized = true;
+            autoPilotRecenterRef.current = false;
+          }
+          autoPilotAngle += delta * 0.045 * orbitDirectionRef.current;
+          const orbitRadius = 1050;
+          const targetX = Math.sin(autoPilotAngle) * orbitRadius;
+          const targetZ = Math.cos(autoPilotAngle) * orbitRadius;
+          const targetY = Math.sin(autoPilotAngle * 0.55) * 56;
+          const orbitSmoothing = 1 - Math.exp(-delta * 2.5);
+          starCamera.position.x = THREE.MathUtils.lerp(starCamera.position.x, targetX, orbitSmoothing);
+          starCamera.position.y = THREE.MathUtils.lerp(starCamera.position.y, targetY, orbitSmoothing);
+          starCamera.position.z = THREE.MathUtils.lerp(starCamera.position.z, targetZ, orbitSmoothing);
+          const neededFarPlane = 4200;
           if (neededFarPlane > starCamera.far) {
             starCamera.far = neededFarPlane;
             starCamera.updateProjectionMatrix();
@@ -985,9 +999,15 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   }, [onClose]);
 
   const setFlightMode = (enabled: boolean) => {
+    if (enabled) autoPilotRecenterRef.current = true;
     autoPilotRef.current = enabled;
     setAutoPilot(enabled);
     keysRef.current.clear();
+  };
+
+  const toggleOrbitDirection = () => {
+    orbitDirectionRef.current *= -1;
+    setOrbitReversed((reversed) => !reversed);
   };
 
   const moveCamera = (direction: 'forward' | 'back' | 'left' | 'right' | 'up' | 'down') => {
@@ -1169,6 +1189,20 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
           </Button>
           <Button type="button" size="sm" variant={!autoPilot ? 'default' : 'ghost'} className="h-8 px-3 text-xs" onClick={() => setFlightMode(false)}>
             <Pause className="mr-1.5 h-3.5 w-3.5" />{labels.manual}
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant={orbitReversed ? 'default' : 'ghost'}
+            className="h-8 w-8"
+            onClick={toggleOrbitDirection}
+            aria-label={labels.reverseOrbit}
+            aria-pressed={orbitReversed}
+            title={labels.reverseOrbit}
+          >
+            {orbitReversed
+              ? <ArrowLeft className="h-3.5 w-3.5" />
+              : <ArrowRight className="h-3.5 w-3.5" />}
           </Button>
         </div>
 
