@@ -17,6 +17,7 @@ import {
   ZoomOut,
   Timer,
   RotateCcw,
+  SkipForward,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getStarIdAtOffset, getStarName, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
@@ -94,6 +95,16 @@ const SUN_BODY: PlanetConfig = {
   id: 'sun', nameVi: 'Mặt Trời', nameEn: 'Sun', radius: 0, size: 42, color: '#ffb52e',
   speed: 0, spin: 0.12, tilt: 0, phase: 0, kind: 'sun',
 };
+
+const COSMIC_MUSIC_TRACKS = [
+  '/music/hypnotic-focus.mp3',
+  '/music/a-new-day-in-a-new-sector.ogg',
+  '/music/meditation-piano.ogg',
+  '/music/memory-slow-ambient.ogg',
+  '/music/placid-ambient.ogg',
+  '/music/sleep.oga',
+  '/music/spiritual-ambient.ogg',
+];
 
 const createBodyTexture = (body: PlanetConfig) => {
   const canvas = document.createElement('canvas');
@@ -325,6 +336,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         loading: 'Đang khởi tạo vũ trụ',
         sceneError: 'Không thể khởi tạo chế độ 3D trên thiết bị này.',
         reverseOrbit: 'Đảo chiều quay',
+        nextTrack: 'Nhạc vũ trụ tiếp theo',
       }
     : {
         title: 'Task2Goal Universe',
@@ -357,6 +369,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         loading: 'Preparing the universe',
         sceneError: '3D mode could not start on this device.',
         reverseOrbit: 'Reverse orbit',
+        nextTrack: 'Next cosmic track',
       };
 
   const viewportRef = React.useRef<HTMLDivElement>(null);
@@ -369,6 +382,8 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const ambientGainRef = React.useRef<GainNode | null>(null);
   const ambientSourcesRef = React.useRef<AudioScheduledSourceNode[]>([]);
   const audioSuspendTimeoutRef = React.useRef<number | null>(null);
+  const cosmicMusicRef = React.useRef<HTMLAudioElement | null>(null);
+  const cosmicTrackIndexRef = React.useRef(0);
   const unlockedStarsRef = React.useRef(unlockedStars);
   const pointerRef = React.useRef({ x: 0, y: 0, down: false, lastX: 0, lastY: 0, moved: false });
   const hoveredRef = React.useRef<HoveredStar | null>(null);
@@ -385,8 +400,10 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   const [ambientEnabled, setAmbientEnabled] = React.useState(true);
   const [ambientAudioError, setAmbientAudioError] = React.useState(false);
   const [pomodoroPanelOpen, setPomodoroPanelOpen] = React.useState(false);
+  const ambientEnabledRef = React.useRef(true);
 
   React.useEffect(() => {
+    ambientEnabledRef.current = ambientEnabled;
     const audioContext = audioContextRef.current;
     const masterGain = ambientGainRef.current;
     if (!audioContext || !masterGain) return;
@@ -395,6 +412,24 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
   }, [ambientEnabled]);
 
   const startAmbientAudio = React.useCallback(async () => {
+    if (!cosmicMusicRef.current) {
+      const cosmicMusic = new Audio(COSMIC_MUSIC_TRACKS[cosmicTrackIndexRef.current]);
+      cosmicMusic.loop = false;
+      cosmicMusic.preload = 'auto';
+      cosmicMusic.volume = 0.24;
+      cosmicMusic.addEventListener('ended', () => {
+        if (!ambientEnabledRef.current) return;
+        cosmicTrackIndexRef.current = (cosmicTrackIndexRef.current + 1) % COSMIC_MUSIC_TRACKS.length;
+        cosmicMusic.src = COSMIC_MUSIC_TRACKS[cosmicTrackIndexRef.current];
+        cosmicMusic.load();
+        void cosmicMusic.play().catch(() => {
+          setAmbientEnabled(false);
+          setAmbientAudioError(true);
+        });
+      });
+      cosmicMusicRef.current = cosmicMusic;
+    }
+
     let audioContext = audioContextRef.current;
     if (!audioContext) {
       const AudioContextConstructor = window.AudioContext
@@ -487,6 +522,16 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         masterGain.gain.cancelScheduledValues(audioContext.currentTime);
         masterGain.gain.setTargetAtTime(0.1, audioContext.currentTime, 0.7);
       }
+      const cosmicMusic = cosmicMusicRef.current;
+      if (cosmicMusic) {
+        try {
+          await cosmicMusic.play();
+          setAmbientAudioError(false);
+        } catch {
+          setAmbientEnabled(false);
+          setAmbientAudioError(true);
+        }
+      }
     } catch {
       setAmbientEnabled(false);
       setAmbientAudioError(true);
@@ -500,6 +545,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     }
     const audioContext = audioContextRef.current;
     const masterGain = ambientGainRef.current;
+    cosmicMusicRef.current?.pause();
     if (!audioContext || !masterGain) return;
     masterGain.gain.setTargetAtTime(0, audioContext.currentTime, 0.35);
     audioSuspendTimeoutRef.current = window.setTimeout(() => {
@@ -510,6 +556,11 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
 
   React.useEffect(() => () => {
     if (audioSuspendTimeoutRef.current !== null) window.clearTimeout(audioSuspendTimeoutRef.current);
+    if (cosmicMusicRef.current) {
+      cosmicMusicRef.current.pause();
+      cosmicMusicRef.current.currentTime = 0;
+      cosmicMusicRef.current = null;
+    }
     ambientSourcesRef.current.forEach((source) => {
       try { source.stop(); } catch { /* Source may already have stopped. */ }
     });
@@ -1005,6 +1056,22 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     keysRef.current.clear();
   };
 
+  const playNextCosmicTrack = React.useCallback(async () => {
+    const cosmicMusic = cosmicMusicRef.current;
+    if (!cosmicMusic) return;
+    cosmicTrackIndexRef.current = (cosmicTrackIndexRef.current + 1) % COSMIC_MUSIC_TRACKS.length;
+    cosmicMusic.src = COSMIC_MUSIC_TRACKS[cosmicTrackIndexRef.current];
+    cosmicMusic.load();
+    if (ambientEnabledRef.current) {
+      try {
+        await cosmicMusic.play();
+      } catch {
+        setAmbientEnabled(false);
+        setAmbientAudioError(true);
+      }
+    }
+  }, []);
+
   const toggleOrbitDirection = () => {
     orbitDirectionRef.current *= -1;
     setOrbitReversed((reversed) => !reversed);
@@ -1254,6 +1321,17 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
               title={labels.ambientSound}
             >
               {ambientEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-white hover:bg-white/10 hover:text-white"
+              onClick={() => void playNextCosmicTrack()}
+              aria-label={labels.nextTrack}
+              title={labels.nextTrack}
+            >
+              <SkipForward className="h-4 w-4" />
             </Button>
             <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-white hover:bg-white/10 hover:text-white" onClick={() => zoom(-6)} aria-label={labels.zoomIn} title={labels.zoomIn}><ZoomIn className="h-4 w-4" /></Button>
             <Button type="button" variant="ghost" size="icon" className="h-8 w-8 text-white hover:bg-white/10 hover:text-white" onClick={() => zoom(6)} aria-label={labels.zoomOut} title={labels.zoomOut}><ZoomOut className="h-4 w-4" /></Button>
