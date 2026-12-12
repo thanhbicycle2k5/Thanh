@@ -21,6 +21,43 @@ const STAR_MOTIFS = [
   'Mặt Trăng',
   'Kỳ Lân',
   'Lá Bạc',
+  'Chim Hạc',
+  'Cánh Hoa',
+  'Hà Mã',
+  'Sơn Ca',
+  'Viên Ngọc',
+  'Tia Sáng',
+  'Mây Hồng',
+  'Nấm Xanh',
+  'Hạt Sao',
+  'Mặt Trời',
+  'Cầu Vồng',
+  'Bạch Tuộc',
+  'Hổ Phách',
+  'Khói Trắng',
+  'Đá Quý',
+  'Cá Chép',
+];
+
+const STAR_QUALITIES = [
+  'Lấp Lánh', 'Dịu Êm', 'Rực Rỡ', 'Mộng Mơ', 'Lung Linh', 'Huyền Bí', 'Ấm Áp', 'Tinh Khôi',
+  'Bao La', 'Yên Bình', 'Kỳ Diệu', 'Trong Trẻo', 'Bất Tận', 'Thanh Tú', 'Rạng Ngời', 'Tĩnh Lặng',
+  'Lấp Ló', 'Hùng Vĩ', 'Mềm Mại', 'Tươi Sáng', 'Diệu Kỳ', 'Thuần Khiết', 'Lãng Du', 'Thơ Mộng',
+  'Phiêu Du', 'Bừng Sáng', 'Ngân Nga', 'Mơ Màng', 'Lộng Lẫy', 'An Nhiên', 'Viễn Du', 'Sâu Thẳm',
+];
+
+const STAR_HUES = [
+  'Ánh Bạc', 'Sắc Lam', 'Màu Ngọc', 'Ánh Vàng', 'Sắc Hồng', 'Màu Ngà', 'Ánh Tím', 'Sắc Lục',
+  'Màu San Hô', 'Ánh Ngọc', 'Sắc Bình Minh', 'Màu Hoàng Hôn', 'Ánh Băng', 'Sắc Đại Dương', 'Màu Hoa Đào', 'Ánh Cực Quang',
+  'Sắc Thiên Thanh', 'Màu Hổ Phách', 'Ánh Trăng', 'Sắc Mây', 'Màu Pha Lê', 'Ánh Lửa', 'Sắc Sương', 'Màu Thiên Hà',
+  'Ánh Sao Mai', 'Sắc Lá Non', 'Màu Cánh Sen', 'Ánh San Hô', 'Sắc Mật Ong', 'Màu Bạc Hà', 'Ánh Bình Minh', 'Sắc Hoàng Kim',
+];
+
+const STAR_REALMS = [
+  'Tinh Vân', 'Ngân Hà', 'Dải Ngân Hà', 'Thiên Hà', 'Vòm Trời', 'Cực Quang', 'Thái Dương', 'Nguyệt Cung',
+  'Biển Sao', 'Đám Mây', 'Vùng Sáng', 'Cõi Mộng', 'Chòm Sao', 'Quỹ Đạo', 'Khoảng Không', 'Miền Xa',
+  'Vườn Sao', 'Đảo Trời', 'Cung Trăng', 'Dòng Ngân', 'Miền Sương', 'Thung Lũng', 'Cánh Đồng', 'Bến Mây',
+  'Rừng Ánh Sáng', 'Đỉnh Trời', 'Miền Cực Bắc', 'Miền Cực Nam', 'Cổng Trời', 'Đường Chân Trời', 'Vực Thẳm', 'Xứ Sở Mây',
 ];
 
 export const getCatLevel = (completedTaskCount: number) => {
@@ -52,8 +89,10 @@ export const getStarName = (starId: number) => {
 
   const zeroBasedId = starId - 1;
   const motif = STAR_MOTIFS[zeroBasedId % STAR_MOTIFS.length];
-  const sequence = Math.floor(zeroBasedId / STAR_MOTIFS.length) + 1;
-  return `Sao ${motif} ${String(sequence).padStart(4, '0')}`;
+  const quality = STAR_QUALITIES[Math.floor(zeroBasedId / STAR_MOTIFS.length) % STAR_QUALITIES.length];
+  const hue = STAR_HUES[Math.floor(zeroBasedId / (STAR_MOTIFS.length * STAR_QUALITIES.length)) % STAR_HUES.length];
+  const realm = STAR_REALMS[Math.floor(zeroBasedId / (STAR_MOTIFS.length * STAR_QUALITIES.length * STAR_HUES.length)) % STAR_REALMS.length];
+  return `Sao ${quality} ${motif} ${hue} ${realm}`;
 };
 
 export const getStarIdAtOffset = (startId: number, offset: number) => {

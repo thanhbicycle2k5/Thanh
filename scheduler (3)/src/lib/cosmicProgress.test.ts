@@ -31,7 +31,19 @@ test('star names are stable, unique by ID, and cover the full catalog range', ()
   assert.equal(getStarName(1), getStarName(1));
   assert.notEqual(getStarName(1), getStarName(2));
   assert.match(getStarName(999_999), /^Sao /);
+  assert.doesNotMatch(getStarName(1), /\d/);
+  assert.doesNotMatch(getStarName(999_999), /\d/);
   assert.throws(() => getStarName(1_000_000), RangeError);
+});
+
+test('full star catalog contains no duplicate names', () => {
+  const names = new Set<string>();
+  for (let starId = 1; starId <= 999_999; starId++) {
+    const name = getStarName(starId);
+    assert.doesNotMatch(name, /\d/);
+    names.add(name);
+  }
+  assert.equal(names.size, 999_999);
 });
 
 test('star IDs wrap across the catalog boundary without leaving the valid range', () => {
