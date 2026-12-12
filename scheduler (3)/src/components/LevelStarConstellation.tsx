@@ -1,6 +1,6 @@
 import type { LevelStarThemeId } from '../lib/levelStars';
 
-interface ConstellationShape {
+export interface ConstellationShape {
   color: string;
   points: Array<[number, number]>;
   edges: Array<[number, number]>;
@@ -64,6 +64,8 @@ const CONSTELLATIONS: Record<LevelStarThemeId, ConstellationShape> = {
   },
 };
 
+export const getLevelStarConstellationShape = (themeId: LevelStarThemeId) => CONSTELLATIONS[themeId];
+
 interface LevelStarConstellationProps {
   themeId: LevelStarThemeId;
   title: string;
@@ -71,7 +73,7 @@ interface LevelStarConstellationProps {
 }
 
 export function LevelStarConstellation({ themeId, title, className }: LevelStarConstellationProps) {
-  const shape = CONSTELLATIONS[themeId];
+  const shape = getLevelStarConstellationShape(themeId);
 
   return (
     <svg

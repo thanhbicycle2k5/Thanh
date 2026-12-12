@@ -23,7 +23,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { getStarIdAtOffset, getStarName, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
 import { getLevelStar, type LevelStar } from '../lib/levelStars';
-import { LevelStarConstellation } from './LevelStarConstellation';
+import { getLevelStarConstellationShape } from './LevelStarConstellation';
 import { playStarSparkleSound } from '../lib/sounds';
 import type { Language } from '../types';
 
@@ -122,6 +122,72 @@ const LEVEL_STAR_COLORS: Record<LevelStar['themeId'], string> = {
   inspiration: '#c4b5fd',
   guidance: '#fde68a',
   task2goal: '#fcd34d',
+};
+
+const createLevelStarConstellation = (star: LevelStar) => {
+  const shape = getLevelStarConstellationShape(star.themeId);
+  const group = new THREE.Group();
+  const scale = 1.4;
+  const toWorldPoint = ([x, y]: [number, number]) => [
+    (x - 150) * scale,
+    (130 - y) * scale,
+    0,
+  ];
+  const linePositions = new Float32Array(shape.edges.length * 6);
+  shape.edges.forEach(([from, to], index) => {
+    const start = toWorldPoint(shape.points[from]);
+    const end = toWorldPoint(shape.points[to]);
+    linePositions.set([...start, ...end], index * 6);
+  });
+  const lineGeometry = new THREE.BufferGeometry();
+  lineGeometry.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+  const lineMaterial = new THREE.LineBasicMaterial({
+    color: shape.color,
+    transparent: true,
+    opacity: 0.78,
+    depthTest: true,
+    depthWrite: false,
+  });
+  lineMaterial.userData.baseOpacity = lineMaterial.opacity;
+  group.add(new THREE.LineSegments(lineGeometry, lineMaterial));
+
+  const pointPositions = new Float32Array(shape.points.length * 3);
+  shape.points.forEach((point, index) => {
+    pointPositions.set(toWorldPoint(point), index * 3);
+  });
+  const pointGeometry = new THREE.BufferGeometry();
+  pointGeometry.setAttribute('position', new THREE.BufferAttribute(pointPositions, 3));
+  const glowMaterial = new THREE.PointsMaterial({
+    color: shape.color,
+    size: 34,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0.45,
+    blending: THREE.AdditiveBlending,
+    depthTest: true,
+    depthWrite: false,
+  });
+  glowMaterial.userData.baseOpacity = glowMaterial.opacity;
+  glowMaterial.userData.baseSize = glowMaterial.size;
+  const glowPoints = new THREE.Points(pointGeometry, glowMaterial);
+  group.add(glowPoints);
+
+  const coreMaterial = new THREE.PointsMaterial({
+    color: '#ffffff',
+    size: 6,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 1,
+    blending: THREE.AdditiveBlending,
+    depthTest: true,
+    depthWrite: false,
+  });
+  coreMaterial.userData.baseOpacity = coreMaterial.opacity;
+  coreMaterial.userData.baseSize = coreMaterial.size;
+  group.add(new THREE.Points(pointGeometry, coreMaterial));
+  group.userData.glowPoints = glowPoints;
+  group.visible = false;
+  return group;
 };
 
 const createBodyTexture = (body: PlanetConfig) => {
@@ -432,6 +498,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
   const chunksRef = React.useRef<StarChunk[]>([]);
   const cameraRef = React.useRef<THREE.PerspectiveCamera | null>(null);
   const levelStarPointsRef = React.useRef<THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null>(null);
+  const starSceneRef = React.useRef<THREE.Scene | null>(null);
+  const levelStarConstellationRef = React.useRef<THREE.Group | null>(null);
+  const constellationRevealStartedAtRef = React.useRef(0);
   const unlockedLevelStarsRef = React.useRef(unlockedLevelStars);
   const planetLabelRefs = React.useRef(new Map<string, HTMLDivElement>());
   const sunLabelRef = React.useRef<HTMLDivElement>(null);
@@ -449,6 +518,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
   const autoPilotRef = React.useRef(true);
   const autoPilotRecenterRef = React.useRef(true);
   const orbitDirectionRef = React.useRef(1);
+  const constellationRevealActiveRef = React.useRef(false);
+  const constellationRevealStartTimerRef = React.useRef<number | null>(null);
+  const constellationRevealResumeTimerRef = React.useRef<number | null>(null);
   const [autoPilot, setAutoPilot] = React.useState(true);
   const [orbitReversed, setOrbitReversed] = React.useState(false);
   const [selectedStar, setSelectedStar] = React.useState<HoveredStar | null>(null);
@@ -462,6 +534,67 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
   const [ambientAudioError, setAmbientAudioError] = React.useState(false);
   const [pomodoroPanelOpen, setPomodoroPanelOpen] = React.useState(false);
   const ambientEnabledRef = React.useRef(true);
+
+  const showLevelStar = React.useCallback((star: LevelStar) => {
+    if (constellationRevealStartTimerRef.current !== null) {
+      window.clearTimeout(constellationRevealStartTimerRef.current);
+    }
+    if (constellationRevealResumeTimerRef.current !== null) {
+      window.clearTimeout(constellationRevealResumeTimerRef.current);
+    }
+    constellationRevealActiveRef.current = true;
+    constellationRevealStartedAtRef.current = performance.now();
+    keysRef.current.clear();
+    setSelectedLevelStar(star);
+    void playStarSparkleSound();
+    constellationRevealStartTimerRef.current = window.setTimeout(() => {
+      constellationRevealStartTimerRef.current = null;
+      setSelectedLevelStar(null);
+    }, 4000);
+    constellationRevealResumeTimerRef.current = window.setTimeout(() => {
+      constellationRevealResumeTimerRef.current = null;
+      constellationRevealActiveRef.current = false;
+      if (levelStarConstellationRef.current) {
+        levelStarConstellationRef.current.visible = false;
+      }
+    }, 5000);
+  }, []);
+
+  React.useEffect(() => () => {
+    if (constellationRevealStartTimerRef.current !== null) {
+      window.clearTimeout(constellationRevealStartTimerRef.current);
+    }
+    if (constellationRevealResumeTimerRef.current !== null) {
+      window.clearTimeout(constellationRevealResumeTimerRef.current);
+    }
+    constellationRevealActiveRef.current = false;
+  }, []);
+
+  React.useEffect(() => {
+    if (!selectedLevelStar || !sceneReady) return;
+    const scene = starSceneRef.current;
+    const camera = cameraRef.current;
+    if (!scene || !camera) return;
+
+    const previousConstellation = levelStarConstellationRef.current;
+    if (previousConstellation) {
+      scene.remove(previousConstellation);
+      previousConstellation.traverse((object) => {
+        if (object instanceof THREE.LineSegments || object instanceof THREE.Points) {
+          object.geometry.dispose();
+          if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose());
+          else object.material.dispose();
+        }
+      });
+    }
+
+    const constellation = createLevelStarConstellation(selectedLevelStar);
+    const behindSystem = camera.position.clone().normalize().multiplyScalar(-720);
+    constellation.position.copy(behindSystem);
+    constellation.quaternion.copy(camera.quaternion);
+    scene.add(constellation);
+    levelStarConstellationRef.current = constellation;
+  }, [sceneReady, selectedLevelStar]);
 
   React.useEffect(() => {
     ambientEnabledRef.current = ambientEnabled;
@@ -669,13 +802,6 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
   }, [unlockedLevelStars]);
 
   React.useEffect(() => {
-    if (!selectedLevelStar) return;
-    void playStarSparkleSound();
-    const timeout = window.setTimeout(() => setSelectedLevelStar(null), 5000);
-    return () => window.clearTimeout(timeout);
-  }, [selectedLevelStar]);
-
-  React.useEffect(() => {
     const canvas = canvasRef.current;
     const viewport = viewportRef.current;
     if (!canvas || !viewport) return;
@@ -693,6 +819,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
     let lastPointerRaycastTime = 0;
     let latestPointerEvent: PointerEvent | null = null;
     const starScene = new THREE.Scene();
+    starSceneRef.current = starScene;
     const starCamera = new THREE.PerspectiveCamera(68, 1, 0.1, 5000);
     starCamera.position.set(0, 0, 1050);
     starCamera.lookAt(0, 0, 0);
@@ -991,6 +1118,13 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
             }
           });
         }
+        if (constellationRevealActiveRef.current) {
+          if (pointerRef.current.down) {
+            pointerRef.current.lastX = event.clientX;
+            pointerRef.current.lastY = event.clientY;
+          }
+          return;
+        }
         if (!pointerRef.current.down || autoPilotRef.current) return;
         const deltaX = event.clientX - pointerRef.current.lastX;
         const deltaY = event.clientY - pointerRef.current.lastY;
@@ -1004,9 +1138,11 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         pointerRef.current.lastY = event.clientY;
       };
       const onPointerUp = (event: PointerEvent) => {
-        if (!pointerRef.current.moved && hoveredLevelStarRef.current !== null) {
-          setSelectedLevelStar(getLevelStar(hoveredLevelStarRef.current));
-        } else if (!pointerRef.current.moved && hoveredRef.current) {
+        if (!constellationRevealActiveRef.current
+          && !pointerRef.current.moved
+          && hoveredLevelStarRef.current !== null) {
+          showLevelStar(getLevelStar(hoveredLevelStarRef.current));
+        } else if (!constellationRevealActiveRef.current && !pointerRef.current.moved && hoveredRef.current) {
           setSelectedStar(hoveredRef.current);
         }
         pointerRef.current.down = false;
@@ -1027,6 +1163,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
       };
       const onKeyDown = (event: KeyboardEvent) => {
         if (event.key === 'Escape') onClose();
+        if (constellationRevealActiveRef.current) return;
         if (['w', 'a', 's', 'd', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) {
           event.preventDefault();
           autoPilotRef.current = false;
@@ -1077,35 +1214,37 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
           planet.rotation.y = elapsed * spin;
         });
 
-        if (autoPilotRef.current) {
-          if (!autoPilotInitialized || autoPilotRecenterRef.current) {
-            autoPilotAngle = Math.atan2(starCamera.position.x, starCamera.position.z);
-            autoPilotInitialized = true;
-            autoPilotRecenterRef.current = false;
+        if (!constellationRevealActiveRef.current) {
+          if (autoPilotRef.current) {
+            if (!autoPilotInitialized || autoPilotRecenterRef.current) {
+              autoPilotAngle = Math.atan2(starCamera.position.x, starCamera.position.z);
+              autoPilotInitialized = true;
+              autoPilotRecenterRef.current = false;
+            }
+            autoPilotAngle += delta * 0.045 * orbitDirectionRef.current;
+            const orbitRadius = 1050;
+            const targetX = Math.sin(autoPilotAngle) * orbitRadius;
+            const targetZ = Math.cos(autoPilotAngle) * orbitRadius;
+            const targetY = Math.sin(autoPilotAngle * 0.55) * 56;
+            const orbitSmoothing = 1 - Math.exp(-delta * 2.5);
+            starCamera.position.x = THREE.MathUtils.lerp(starCamera.position.x, targetX, orbitSmoothing);
+            starCamera.position.y = THREE.MathUtils.lerp(starCamera.position.y, targetY, orbitSmoothing);
+            starCamera.position.z = THREE.MathUtils.lerp(starCamera.position.z, targetZ, orbitSmoothing);
+            const neededFarPlane = 4200;
+            if (neededFarPlane > starCamera.far) {
+              starCamera.far = neededFarPlane;
+              starCamera.updateProjectionMatrix();
+            }
+            starCamera.lookAt(0, 0, 0);
+          } else {
+            const keys = keysRef.current;
+            const move = delta * 34;
+            if (keys.has('w') || keys.has('arrowup')) starCamera.translateZ(-move);
+            if (keys.has('s') || keys.has('arrowdown')) starCamera.translateZ(move);
+            if (keys.has('a') || keys.has('arrowleft')) starCamera.translateX(-move);
+            if (keys.has('d') || keys.has('arrowright')) starCamera.translateX(move);
+            if (keys.has(' ')) starCamera.translateY(move);
           }
-          autoPilotAngle += delta * 0.045 * orbitDirectionRef.current;
-          const orbitRadius = 1050;
-          const targetX = Math.sin(autoPilotAngle) * orbitRadius;
-          const targetZ = Math.cos(autoPilotAngle) * orbitRadius;
-          const targetY = Math.sin(autoPilotAngle * 0.55) * 56;
-          const orbitSmoothing = 1 - Math.exp(-delta * 2.5);
-          starCamera.position.x = THREE.MathUtils.lerp(starCamera.position.x, targetX, orbitSmoothing);
-          starCamera.position.y = THREE.MathUtils.lerp(starCamera.position.y, targetY, orbitSmoothing);
-          starCamera.position.z = THREE.MathUtils.lerp(starCamera.position.z, targetZ, orbitSmoothing);
-          const neededFarPlane = 4200;
-          if (neededFarPlane > starCamera.far) {
-            starCamera.far = neededFarPlane;
-            starCamera.updateProjectionMatrix();
-          }
-          starCamera.lookAt(0, 0, 0);
-        } else {
-          const keys = keysRef.current;
-          const move = delta * 34;
-          if (keys.has('w') || keys.has('arrowup')) starCamera.translateZ(-move);
-          if (keys.has('s') || keys.has('arrowdown')) starCamera.translateZ(move);
-          if (keys.has('a') || keys.has('arrowleft')) starCamera.translateX(-move);
-          if (keys.has('d') || keys.has('arrowright')) starCamera.translateX(move);
-          if (keys.has(' ')) starCamera.translateY(move);
         }
 
         orbitalBodies.forEach(({ id, planet }) => {
@@ -1118,6 +1257,27 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
           points.position.y = starCamera.position.y;
           points.position.z = starCamera.position.z;
         });
+
+        const constellation = levelStarConstellationRef.current;
+        if (constellation?.visible) {
+          const revealSeconds = Math.max(0, (frameTime - constellationRevealStartedAtRef.current) / 1000);
+          const fadeIn = Math.min(1, revealSeconds / 0.55);
+          const fadeOut = Math.min(1, Math.max(0, 5 - revealSeconds));
+          constellation.quaternion.copy(starCamera.quaternion);
+          constellation.children.forEach((object) => {
+            if (object instanceof THREE.LineSegments) {
+              const baseOpacity = Number(object.material.userData.baseOpacity);
+              object.material.opacity = baseOpacity * fadeIn * fadeOut;
+            } else if (object instanceof THREE.Points) {
+              const baseOpacity = Number(object.material.userData.baseOpacity);
+              object.material.opacity = baseOpacity * fadeIn * fadeOut;
+              const baseSize = Number(object.material.userData.baseSize);
+              object.material.size = object === constellation.userData.glowPoints
+                ? baseSize * (1 + Math.sin(revealSeconds * 7) * 0.18)
+                : baseSize;
+            }
+          });
+        }
 
         renderer.clear();
         renderer.render(backgroundScene, backgroundCamera);
@@ -1146,9 +1306,21 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         solarTextures.forEach((texture) => texture.dispose());
         backgroundQuad.geometry.dispose();
         backgroundMaterial.dispose();
+        const constellation = levelStarConstellationRef.current;
+        if (constellation) {
+          constellation.traverse((object) => {
+            if (object instanceof THREE.LineSegments || object instanceof THREE.Points) {
+              object.geometry.dispose();
+              if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose());
+              else object.material.dispose();
+            }
+          });
+        }
         renderer.dispose();
         chunksRef.current = [];
         levelStarPointsRef.current = null;
+        levelStarConstellationRef.current = null;
+        starSceneRef.current = null;
         cameraRef.current = null;
       };
     } catch (error) {
@@ -1160,8 +1332,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
       backgroundQuad.geometry.dispose();
       backgroundMaterial.dispose();
       levelStarPointsRef.current = null;
+      starSceneRef.current = null;
     }
-  }, [onClose]);
+  }, [onClose, showLevelStar]);
 
   const setFlightMode = (enabled: boolean) => {
     if (enabled) autoPilotRecenterRef.current = true;
@@ -1192,6 +1365,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
   };
 
   const moveCamera = (direction: 'forward' | 'back' | 'left' | 'right' | 'up' | 'down') => {
+    if (constellationRevealActiveRef.current) return;
     const camera = cameraRef.current;
     if (!camera) return;
     if (autoPilotRef.current) setFlightMode(false);
@@ -1303,7 +1477,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
                 <button
                   type="button"
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors hover:bg-white/10"
-                  onClick={() => setSelectedLevelStar(star)}
+                  onClick={() => showLevelStar(star)}
                   aria-label={`${labels.viewConstellation}: ${star.name}`}
                 >
                   <Sparkles className="h-3 w-3 shrink-0 text-amber-200" />
@@ -1392,44 +1566,26 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
       <AnimatePresence>
         {selectedLevelStar && (
           <motion.div
-            className="absolute inset-0 z-30 grid place-items-center bg-slate-950/75 p-4 backdrop-blur-sm"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.45 }}
-            onClick={() => setSelectedLevelStar(null)}
+            className="pointer-events-none absolute inset-x-0 bottom-[18%] z-20 text-center"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: [0, 1, 1], y: 0 }}
+            exit={{
+              opacity: 0,
+              filter: 'blur(10px)',
+              transition: { duration: 1, ease: 'easeIn' },
+            }}
+            transition={{
+              opacity: { duration: 5, times: [0, 0.16, 1], ease: 'easeInOut' },
+              y: { duration: 0.7, ease: 'easeOut' },
+              filter: { duration: 1 },
+            }}
+            aria-live="polite"
+            role="status"
           >
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="level-star-title"
-              className="relative w-full max-w-sm rounded-2xl border border-cyan-100/20 bg-[#080d25]/95 p-5 text-center shadow-2xl shadow-cyan-950/40"
-              initial={{ opacity: 0, scale: 0.92, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.45, ease: 'easeOut' }}
-              onClick={(event) => event.stopPropagation()}
-            >
-              <button
-                type="button"
-                className="absolute right-3 top-3 rounded-md p-1 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-                onClick={() => setSelectedLevelStar(null)}
-                aria-label={labels.close}
-              >
-                <X className="h-4 w-4" />
-              </button>
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-cyan-200">
-                Level {selectedLevelStar.level}
-              </div>
-              <h2 id="level-star-title" className="mb-3 text-lg font-bold text-amber-100">
-                {isVietnamese ? selectedLevelStar.name : selectedLevelStar.nameEn}
-              </h2>
-              <LevelStarConstellation
-                themeId={selectedLevelStar.themeId}
-                title={isVietnamese ? selectedLevelStar.name : selectedLevelStar.nameEn}
-                className="mx-auto w-full max-w-[18rem]"
-              />
-            </motion.div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-100/20 bg-[#080d25]/45 px-4 py-2 text-sm font-semibold text-amber-100 shadow-[0_0_24px_rgba(125,211,252,0.35)] backdrop-blur-sm">
+              <Sparkles className="h-4 w-4 text-cyan-200" />
+              <span>Lv. {selectedLevelStar.level} · {isVietnamese ? selectedLevelStar.name : selectedLevelStar.nameEn}</span>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
