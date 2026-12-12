@@ -592,6 +592,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
     const behindSystem = camera.position.clone().normalize().multiplyScalar(-720);
     constellation.position.copy(behindSystem);
     constellation.quaternion.copy(camera.quaternion);
+    constellation.visible = true;
     scene.add(constellation);
     levelStarConstellationRef.current = constellation;
   }, [sceneReady, selectedLevelStar]);
