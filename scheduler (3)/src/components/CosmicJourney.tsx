@@ -258,6 +258,7 @@ const nebulaFragmentShader = `
   precision highp float;
   varying vec2 vUv;
   uniform float uTime;
+  uniform float uStarScale;
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -297,7 +298,7 @@ const nebulaFragmentShader = `
     vec2 delta = local - offset;
     float distanceToStar = length(delta);
     float threshold = smoothstep(0.985, 1.0, randomValue);
-    float star = threshold * smoothstep(0.055, 0.012, distanceToStar);
+    float star = threshold * smoothstep(0.055, 0.012, distanceToStar / uStarScale);
     float sparkle = 0.72 + 0.28 * sin(uTime * (0.7 + randomValue) + randomValue * 31.0);
     return star * sparkle;
   }
@@ -643,7 +644,10 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
     const backgroundScene = new THREE.Scene();
     const backgroundCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const backgroundMaterial = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
+      uniforms: {
+        uTime: { value: 0 },
+        uStarScale: { value: 1 },
+      },
       vertexShader: nebulaVertexShader,
       fragmentShader: nebulaFragmentShader,
       depthWrite: false,
@@ -945,6 +949,7 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         if (renderInterval > 0 && frameTime - lastRenderTime < renderInterval) return;
         lastRenderTime = frameTime;
         backgroundMaterial.uniforms.uTime.value = elapsed;
+        backgroundMaterial.uniforms.uStarScale.value = THREE.MathUtils.clamp(68 / starCamera.fov, 0.75, 1.7);
         sun.rotation.y = elapsed * 0.12;
         orbitalBodies.forEach(({ id, pivot, planet, speed, spin, phase }) => {
           pivot.rotation.z = phase + elapsed * speed;
