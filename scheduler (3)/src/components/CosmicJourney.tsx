@@ -55,7 +55,6 @@ interface HoveredStar {
   y: number;
 }
 
-const STAR_CHUNK_DEPTH = 720;
 const getRandom = (seed: number) => {
   let value = seed >>> 0;
   return () => {
@@ -286,6 +285,23 @@ const nebulaFragmentShader = `
     return value;
   }
 
+  float starLayer(vec2 uv, vec2 scale, float seed) {
+    vec2 grid = uv * scale;
+    vec2 cell = floor(grid);
+    vec2 local = fract(grid);
+    float randomValue = hash(cell + seed);
+    vec2 offset = vec2(
+      hash(cell + vec2(2.7, seed)),
+      hash(cell + vec2(seed, 8.3))
+    );
+    vec2 delta = local - offset;
+    float distanceToStar = length(delta);
+    float threshold = smoothstep(0.985, 1.0, randomValue);
+    float star = threshold * smoothstep(0.055, 0.012, distanceToStar);
+    float sparkle = 0.72 + 0.28 * sin(uTime * (0.7 + randomValue) + randomValue * 31.0);
+    return star * sparkle;
+  }
+
   void main() {
     vec2 p = vUv * vec2(4.0, 2.5);
     p += vec2(uTime * 0.008, -uTime * 0.004);
@@ -295,6 +311,11 @@ const nebulaFragmentShader = `
     color = mix(color, vec3(0.12, 0.11, 0.43), smoothstep(0.34, 0.78, cloud) * 0.82);
     color = mix(color, vec3(0.015, 0.39, 0.48), smoothstep(0.5, 0.88, veil) * 0.62);
     color = mix(color, vec3(0.39, 0.36, 0.78), smoothstep(0.65, 0.94, cloud) * 0.3);
+
+    float stars = starLayer(vUv, vec2(180.0, 100.0), 17.4);
+    stars += starLayer(vUv, vec2(280.0, 155.0), 43.1) * 0.72;
+    vec3 starColor = mix(vec3(0.62, 0.78, 1.0), vec3(1.0, 0.86, 0.58), hash(floor(vUv * 180.0)));
+    color += starColor * stars * 0.86;
 
     float vignette = 1.0 - smoothstep(0.15, 0.9, distance(vUv, vec2(0.5)));
     color = color * (0.52 + vignette * 0.48);
@@ -724,9 +745,8 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
 
       starScene.add(solarSystem);
 
-      const chunkCount = compact || lowEnd ? 3 : 4;
-      const starsPerChunk = compact ? 4_000 : lowEnd ? 8_000 : 14_000;
-      const chunkSpan = STAR_CHUNK_DEPTH * chunkCount;
+      const chunkCount = compact ? 4 : lowEnd ? 4 : 5;
+      const starsPerChunk = compact ? 5_000 : lowEnd ? 10_000 : 16_000;
       const starMaterial = new THREE.PointsMaterial({
         size: compact ? 1.55 : 1.25,
         sizeAttenuation: true,
@@ -746,11 +766,14 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         const random = getRandom(721_483 + chunkIndex * 98_711);
 
         for (let index = 0; index < starsPerChunk; index++) {
-          const u = index / starsPerChunk;
-          const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-          positions[index * 3] = Math.cos(index * goldenAngle) * (180 + u * 1320) * (0.72 + random() * 0.28);
-          positions[index * 3 + 1] = Math.sin(index * goldenAngle) * (100 + u * 800) * (0.72 + random() * 0.28);
-          positions[index * 3 + 2] = (random() - 0.5) * STAR_CHUNK_DEPTH;
+          const azimuth = random() * Math.PI * 2;
+          const cosineElevation = random() * 2 - 1;
+          const elevation = Math.acos(cosineElevation);
+          const radius = 1800 + random() * 1500;
+          const horizontalRadius = Math.sin(elevation) * radius;
+          positions[index * 3] = Math.cos(azimuth) * horizontalRadius;
+          positions[index * 3 + 1] = cosineElevation * radius;
+          positions[index * 3 + 2] = Math.sin(azimuth) * horizontalRadius;
           const temperature = random();
           const brightness = 0.72 + random() * 0.28;
           if (temperature < 0.13) {
@@ -781,7 +804,6 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
         geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         const points = new THREE.Points(geometry, starMaterial);
-        points.position.z = -chunkIndex * STAR_CHUNK_DEPTH;
         points.userData.starStartId = startId;
         starScene.add(points);
         chunks.push({ points, startId, generation, baseColors });
@@ -914,26 +936,6 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         }
       };
 
-      const reassignChunkGeneration = (chunk: StarChunk, direction: number) => {
-        chunk.generation += direction * chunkCount;
-        chunk.startId = getStarIdAtOffset(1, chunk.generation * starsPerChunk);
-        chunk.points.userData.starStartId = chunk.startId;
-        const colors = chunk.points.geometry.getAttribute('color') as THREE.BufferAttribute;
-        const colorArray = colors.array as Float32Array;
-        for (let index = 0; index < starsPerChunk; index++) {
-          if (getStarIdAtOffset(chunk.startId, index) <= unlockedStarsRef.current) {
-            colorArray[index * 3] = 1;
-            colorArray[index * 3 + 1] = 0.77;
-            colorArray[index * 3 + 2] = 0.31;
-          } else {
-            colorArray[index * 3] = chunk.baseColors[index * 3];
-            colorArray[index * 3 + 1] = chunk.baseColors[index * 3 + 1];
-            colorArray[index * 3 + 2] = chunk.baseColors[index * 3 + 2];
-          }
-        }
-        colors.needsUpdate = true;
-      };
-
       const animate = (frameTime: number) => {
         animationFrame = window.requestAnimationFrame(animate);
         const delta = previousFrameTime ? Math.min((frameTime - previousFrameTime) / 1000, 0.05) : 0;
@@ -985,26 +987,10 @@ export function CosmicJourney({ unlockedStars, catLevel, levelProgress, language
         });
         updateBodyLabel(sunLabelRef.current, sun);
 
-        chunks.forEach((chunk) => {
-          while (chunk.points.position.z - starCamera.position.z > 100) {
-            chunk.points.position.z -= chunkSpan;
-            reassignChunkGeneration(chunk, 1);
-          }
-          while (chunk.points.position.z - starCamera.position.z < -chunkSpan + 100) {
-            chunk.points.position.z += chunkSpan;
-            reassignChunkGeneration(chunk, -1);
-          }
-        });
-        if (!autoPilotRef.current) {
-          if (Math.abs(starCamera.position.z) > 10_000) {
-            const depthOffset = starCamera.position.z;
-            starCamera.position.z = 0;
-            chunks.forEach(({ points }) => { points.position.z -= depthOffset; });
-          }
-        }
         chunks.forEach(({ points }) => {
           points.position.x = starCamera.position.x;
           points.position.y = starCamera.position.y;
+          points.position.z = starCamera.position.z;
         });
 
         renderer.clear();
