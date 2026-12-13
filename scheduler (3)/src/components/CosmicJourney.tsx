@@ -54,6 +54,20 @@ interface HoveredStar {
   y: number;
 }
 
+interface ShootingStarEffect {
+  trail: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  glow: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  start: THREE.Vector3;
+  velocity: THREE.Vector3;
+  width: THREE.Vector3;
+  head: THREE.Vector3;
+  tail: THREE.Vector3;
+  startedAt: number;
+  lifetime: number;
+  trailDuration: number;
+  active: boolean;
+}
+
 const getRandom = (seed: number) => {
   let value = seed >>> 0;
   return () => {
@@ -1001,6 +1015,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
     let pointerRaycastFrame = 0;
     let lastPointerRaycastTime = 0;
     let latestPointerEvent: PointerEvent | null = null;
+    let activeShootingStar: ShootingStarEffect | null = null;
+    let nextShootingStarAt = performance.now() + 8_000 + Math.random() * 10_000;
+    const shootingStarPool: ShootingStarEffect[] = [];
     const starScene = new THREE.Scene();
     starSceneRef.current = starScene;
     const starCamera = new THREE.PerspectiveCamera(68, 1, 0.1, 5000);
@@ -1351,6 +1368,99 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         starCamera.fov = THREE.MathUtils.clamp(starCamera.fov + Math.sign(event.deltaY) * 2, 38, 92);
         starCamera.updateProjectionMatrix();
       };
+      const createShootingStarEffect = (): ShootingStarEffect => {
+        const trailGeometry = new THREE.BufferGeometry();
+        trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(18), 3));
+        const tailColor = new THREE.Color('#62cfff');
+        const headColor = new THREE.Color('#fff5d5');
+        const colors = new Float32Array(18);
+        tailColor.toArray(colors, 0);
+        tailColor.toArray(colors, 3);
+        headColor.toArray(colors, 6);
+        tailColor.toArray(colors, 9);
+        headColor.toArray(colors, 12);
+        headColor.toArray(colors, 15);
+        trailGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        const trailMaterial = new THREE.MeshBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const trail = new THREE.Mesh(trailGeometry, trailMaterial);
+        const glowGeometry = new THREE.BufferGeometry();
+        glowGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+        const glowMaterial = new THREE.PointsMaterial({
+          map: starGlowTexture,
+          color: '#e8faff',
+          size: 18,
+          sizeAttenuation: false,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const glow = new THREE.Points(glowGeometry, glowMaterial);
+        trail.visible = false;
+        glow.visible = false;
+        starScene.add(trail, glow);
+        return {
+          trail,
+          glow,
+          start: new THREE.Vector3(),
+          velocity: new THREE.Vector3(),
+          width: new THREE.Vector3(),
+          head: new THREE.Vector3(),
+          tail: new THREE.Vector3(),
+          startedAt: 0,
+          lifetime: 0,
+          trailDuration: 0.18,
+          active: false,
+        };
+      };
+      const activateShootingStar = (effect: ShootingStarEffect, startedAt: number) => {
+        starCamera.updateMatrixWorld();
+        const depth = 450 + Math.random() * 800;
+        const halfHeight = depth * Math.tan(THREE.MathUtils.degToRad(starCamera.fov / 2));
+        const halfWidth = halfHeight * starCamera.aspect;
+        const startsOnRight = Math.random() < 0.5;
+        const right = new THREE.Vector3(1, 0, 0).applyQuaternion(starCamera.quaternion);
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(starCamera.quaternion);
+        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(starCamera.quaternion);
+        effect.start.copy(starCamera.position)
+          .addScaledVector(right, (startsOnRight ? 0.15 + Math.random() * 0.8 : -0.15 - Math.random() * 0.8) * halfWidth)
+          .addScaledVector(up, (0.2 + Math.random() * 0.75) * halfHeight)
+          .addScaledVector(forward, depth);
+        const direction = right
+          .multiplyScalar(startsOnRight ? -0.78 : 0.78)
+          .addScaledVector(up, -0.62)
+          .normalize();
+        effect.lifetime = 0.6 + Math.random() * 0.6;
+        const speed = halfWidth * (1.25 + Math.random() * 0.45) / effect.lifetime;
+        effect.velocity.copy(direction).multiplyScalar(speed);
+        effect.width.copy(direction).cross(forward).normalize().multiplyScalar(2.4);
+        effect.startedAt = startedAt;
+        effect.active = true;
+        effect.trail.visible = true;
+        effect.glow.visible = true;
+      };
+      const deactivateShootingStar = (effect: ShootingStarEffect) => {
+        effect.active = false;
+        effect.trail.visible = false;
+        effect.glow.visible = false;
+        effect.trail.material.opacity = 0;
+        effect.glow.material.opacity = 0;
+      };
+      const disposeShootingStarEffect = (effect: ShootingStarEffect) => {
+        starScene.remove(effect.trail, effect.glow);
+        effect.trail.geometry.dispose();
+        effect.trail.material.dispose();
+        effect.glow.geometry.dispose();
+        effect.glow.material.dispose();
+      };
+      shootingStarPool.push(createShootingStarEffect(), createShootingStarEffect());
       const onKeyDown = (event: KeyboardEvent) => {
         if (event.key === 'Escape') onClose();
         if (constellationRevealActiveRef.current) return;
@@ -1403,6 +1513,42 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         backgroundMaterial.uniforms.uGalaxyReveal.value = zoomOut;
         backgroundMaterial.uniforms.uGalaxyProgress.value = galaxyProgress;
         taskStarSphereMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.18, 0.3, zoomOut);
+        if (!activeShootingStar && frameTime >= nextShootingStarAt) {
+          const availableShootingStar = shootingStarPool.find((effect) => !effect.active);
+          if (availableShootingStar) {
+            activateShootingStar(availableShootingStar, frameTime);
+            activeShootingStar = availableShootingStar;
+          }
+          nextShootingStarAt = frameTime + 8_000 + Math.random() * 10_000;
+        }
+        if (activeShootingStar) {
+          const effect = activeShootingStar;
+          const age = (frameTime - effect.startedAt) / 1000;
+          const progress = Math.min(1, age / effect.lifetime);
+          if (progress >= 1) {
+            deactivateShootingStar(effect);
+            activeShootingStar = null;
+          } else {
+            const head = effect.head.copy(effect.start).addScaledVector(effect.velocity, age);
+            const tail = effect.tail.copy(head).addScaledVector(effect.velocity, -effect.trailDuration);
+            const halfWidth = effect.width;
+            const positions = effect.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
+            positions.setXYZ(0, tail.x - halfWidth.x * 0.18, tail.y - halfWidth.y * 0.18, tail.z - halfWidth.z * 0.18);
+            positions.setXYZ(1, tail.x + halfWidth.x * 0.18, tail.y + halfWidth.y * 0.18, tail.z + halfWidth.z * 0.18);
+            positions.setXYZ(2, head.x + halfWidth.x, head.y + halfWidth.y, head.z + halfWidth.z);
+            positions.setXYZ(3, tail.x - halfWidth.x * 0.18, tail.y - halfWidth.y * 0.18, tail.z - halfWidth.z * 0.18);
+            positions.setXYZ(4, head.x + halfWidth.x, head.y + halfWidth.y, head.z + halfWidth.z);
+            positions.setXYZ(5, head.x - halfWidth.x, head.y - halfWidth.y, head.z - halfWidth.z);
+            positions.needsUpdate = true;
+            effect.trail.geometry.computeBoundingSphere();
+            effect.trail.material.opacity = Math.sin(Math.PI * progress) ** 0.7;
+            const glowPosition = effect.glow.geometry.getAttribute('position') as THREE.BufferAttribute;
+            glowPosition.setXYZ(0, head.x, head.y, head.z);
+            glowPosition.needsUpdate = true;
+            effect.glow.geometry.computeBoundingSphere();
+            effect.glow.material.opacity = Math.min(1, progress * 8) * (1 - progress) ** 0.6;
+          }
+        }
         sun.rotation.y = elapsed * 0.12;
         orbitalBodies.forEach(({ id, pivot, planet, speed, spin, phase }) => {
           pivot.rotation.z = phase + elapsed * speed;
@@ -1510,6 +1656,8 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         if (constellation) {
           disposeLevelStarConstellation(constellation);
         }
+        shootingStarPool.forEach(disposeShootingStarEffect);
+        activeShootingStar = null;
         renderer.dispose();
         taskStarPointsRef.current = null;
         taskStarInstanceChunksRef.current.clear();
