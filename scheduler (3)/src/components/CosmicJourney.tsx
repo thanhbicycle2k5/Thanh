@@ -119,7 +119,7 @@ const LEVEL_STAR_COLORS: Record<LevelStar['themeId'], string> = {
 };
 
 const createLevelStarConstellation = (star: LevelStar) => {
-  const shape = getLevelStarConstellationShape(star.themeId);
+  const shape = getLevelStarConstellationShape(star.level);
   const group = new THREE.Group();
   const glowTexture = createStarGlowTexture();
   const scale = 2.4;
