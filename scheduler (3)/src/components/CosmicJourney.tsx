@@ -338,6 +338,9 @@ const nebulaFragmentShader = `
   varying vec2 vUv;
   uniform float uTime;
   uniform float uStarScale;
+  uniform float uGalaxyReveal;
+  uniform float uGalaxyProgress;
+  uniform float uAspect;
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -396,6 +399,19 @@ const nebulaFragmentShader = `
     stars += starLayer(vUv, vec2(280.0, 155.0), 43.1) * 0.72;
     vec3 starColor = mix(vec3(0.62, 0.78, 1.0), vec3(1.0, 0.86, 0.58), hash(floor(vUv * 180.0)));
     color += starColor * stars * 0.86;
+
+    vec2 galaxyPosition = (vUv - 0.5) * vec2(uAspect, 1.0);
+    float galaxyExtent = mix(0.1, 0.46, uGalaxyProgress);
+    float galaxyRadius = length(galaxyPosition) / galaxyExtent;
+    float galaxyDisk = 1.0 - smoothstep(0.68, 1.08, galaxyRadius);
+    float galaxyAngle = atan(galaxyPosition.y, galaxyPosition.x);
+    float galaxyArms = pow(max(0.0, 0.5 + 0.5 * cos(galaxyAngle * 3.0 - galaxyRadius * 6.5)), 5.0);
+    float galaxyCore = exp(-galaxyRadius * galaxyRadius * 5.0);
+    float galaxyDust = mix(cloud, veil, 0.5);
+    float galaxyMottling = 0.58 + smoothstep(0.25, 0.82, galaxyDust) * 0.42;
+    float galaxyGlow = galaxyDisk * (0.08 + galaxyArms * 0.3 + galaxyCore * 0.48) * galaxyMottling;
+    vec3 galaxyColor = mix(vec3(0.16, 0.22, 0.78), vec3(0.08, 0.72, 0.76), galaxyDust);
+    color += galaxyColor * galaxyGlow * uGalaxyReveal * uGalaxyProgress * (0.14 + uGalaxyProgress * 0.5);
 
     float vignette = 1.0 - smoothstep(0.15, 0.9, distance(vUv, vec2(0.5)));
     color = color * (0.52 + vignette * 0.48);
@@ -884,6 +900,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       uniforms: {
         uTime: { value: 0 },
         uStarScale: { value: 1 },
+        uGalaxyReveal: { value: 0 },
+        uGalaxyProgress: { value: 0 },
+        uAspect: { value: 1 },
       },
       vertexShader: nebulaVertexShader,
       fragmentShader: nebulaFragmentShader,
@@ -1075,6 +1094,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         const height = Math.max(1, viewport.clientHeight);
         starCamera.aspect = width / height;
         starCamera.updateProjectionMatrix();
+        backgroundMaterial.uniforms.uAspect.value = width / height;
         renderer.setSize(width, height, false);
       };
       const resizeObserver = new ResizeObserver(resize);
@@ -1237,6 +1257,12 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         lastRenderTime = frameTime;
         backgroundMaterial.uniforms.uTime.value = elapsed;
         backgroundMaterial.uniforms.uStarScale.value = THREE.MathUtils.clamp(68 / starCamera.fov, 0.75, 1.7);
+        const zoomOut = THREE.MathUtils.smoothstep(starCamera.fov, 68, 92);
+        const galaxyProgress = Math.log1p(unlockedStarsRef.current) / Math.log1p(MAX_COSMIC_STARS);
+        backgroundMaterial.uniforms.uGalaxyReveal.value = zoomOut;
+        backgroundMaterial.uniforms.uGalaxyProgress.value = galaxyProgress;
+        starMaterial.size = THREE.MathUtils.lerp(compact ? 4.5 : 4, compact ? 2.5 : 2.25, zoomOut);
+        starMaterial.opacity = THREE.MathUtils.lerp(0.92, 0.52, zoomOut);
         sun.rotation.y = elapsed * 0.12;
         orbitalBodies.forEach(({ id, pivot, planet, speed, spin, phase }) => {
           pivot.rotation.z = phase + elapsed * speed;

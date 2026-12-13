@@ -72,8 +72,8 @@ test('task star positions are deterministic and spread in 3D around the solar sy
   const firstStars = Array.from({ length: 128 }, (_, index) => getTaskStarPosition(index + 1));
   const occupiedOctants = new Set(firstStars.map(([x, y, z]) => `${x < 0}:${y < 0}:${z < 0}`));
   assert.equal(occupiedOctants.size, 8);
-  assert.ok(firstStars.some(([, , z]) => z < -100));
-  assert.ok(firstStars.some(([, , z]) => z > 100));
+  assert.ok(firstStars.some(([, , z]) => z < 0));
+  assert.ok(firstStars.some(([, , z]) => z > 0));
   const earlyLayer = firstStars.map((position) => Math.hypot(...position));
   const laterLayer = Array.from({ length: 128 }, (_, index) => getTaskStarPosition(index + 3_000));
   assert.ok(Math.max(...laterLayer.map((position) => Math.hypot(...position))) > Math.max(...earlyLayer));

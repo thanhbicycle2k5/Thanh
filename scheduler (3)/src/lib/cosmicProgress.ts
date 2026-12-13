@@ -132,15 +132,15 @@ export const getTaskStarPosition = (starId: number): [number, number, number] =>
   };
   const expansion = 1 - Math.exp(-(starId - 1) / 4_000);
   const radius = 720 + 1_250 * expansion + (random() - 0.5) * 90;
-  const vertical = random() * 2 - 1;
-  const azimuth = random() * Math.PI * 2;
-  const horizontalRadius = Math.sqrt(1 - vertical * vertical) * radius;
-  const depthRadius = 110 + (radius - 720) * 0.45;
+  const arm = (starId - 1) % 3;
+  const azimuth = arm * (Math.PI * 2 / 3) + radius * 0.0065 + (random() - 0.5) * 0.24;
+  const depthRadius = 80 + (radius - 720) * 0.2;
+  const depth = (random() * 2 - 1) * depthRadius;
 
   return [
-    Math.cos(azimuth) * horizontalRadius,
-    Math.sin(azimuth) * horizontalRadius,
-    vertical * depthRadius,
+    Math.cos(azimuth) * radius,
+    Math.sin(azimuth) * radius,
+    depth,
   ];
 };
 
