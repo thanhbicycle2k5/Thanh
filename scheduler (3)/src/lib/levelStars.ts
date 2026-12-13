@@ -1,4 +1,5 @@
 export const MAX_LEVEL_STAR = 100;
+export const LEVEL_STAR_ORBIT_RADIUS = 460;
 
 const LEVEL_STAR_VARIANTS = [
   { vi: 'Mầm', en: 'Seed' },
@@ -55,4 +56,22 @@ export const getLevelStar = (level: number): LevelStar => {
     themeName: theme.name,
     themeNameEn: theme.nameEn,
   };
+};
+
+export const getLevelStarPosition = (level: number): [number, number, number] => {
+  if (!Number.isInteger(level) || level < 1 || level > MAX_LEVEL_STAR) {
+    throw new RangeError(`Level star position must be between 1 and ${MAX_LEVEL_STAR}`);
+  }
+
+  const index = level - 1;
+  const verticalFraction = ((index + 0.5) * 0.6180339887498949) % 1;
+  const vertical = 1 - 2 * verticalFraction;
+  const horizontalRadius = Math.sqrt(1 - vertical * vertical) * LEVEL_STAR_ORBIT_RADIUS;
+  const angle = index * Math.PI * (3 - Math.sqrt(5));
+
+  return [
+    Math.cos(angle) * horizontalRadius,
+    vertical * LEVEL_STAR_ORBIT_RADIUS,
+    Math.sin(angle) * horizontalRadius,
+  ];
 };

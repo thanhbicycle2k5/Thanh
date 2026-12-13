@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getStarName, getTaskStarPosition, getTaskStarSizeScale, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
-import { getLevelStar, type LevelStar } from '../lib/levelStars';
+import { getLevelStar, getLevelStarPosition, type LevelStar } from '../lib/levelStars';
 import { getLevelStarConstellationShape } from './LevelStarConstellation';
 import { playStarSparkleSound } from '../lib/sounds';
 import type { Language } from '../types';
@@ -121,7 +121,8 @@ const LEVEL_STAR_COLORS: Record<LevelStar['themeId'], string> = {
 const createLevelStarConstellation = (star: LevelStar) => {
   const shape = getLevelStarConstellationShape(star.themeId);
   const group = new THREE.Group();
-  const scale = 1.4;
+  const glowTexture = createStarGlowTexture();
+  const scale = 2.4;
   const toWorldPoint = ([x, y]: [number, number]) => [
     (x - 150) * scale,
     (130 - y) * scale,
@@ -139,26 +140,28 @@ const createLevelStarConstellation = (star: LevelStar) => {
     color: shape.color,
     transparent: true,
     opacity: 0.78,
-    depthTest: true,
+    depthTest: false,
     depthWrite: false,
   });
   lineMaterial.userData.baseOpacity = lineMaterial.opacity;
   group.add(new THREE.LineSegments(lineGeometry, lineMaterial));
 
-  const pointPositions = new Float32Array(shape.points.length * 3);
+  const pointPositions = new Float32Array((shape.points.length + 1) * 3);
+  pointPositions.set([0, 0, 0], 0);
   shape.points.forEach((point, index) => {
-    pointPositions.set(toWorldPoint(point), index * 3);
+    pointPositions.set(toWorldPoint(point), (index + 1) * 3);
   });
   const pointGeometry = new THREE.BufferGeometry();
   pointGeometry.setAttribute('position', new THREE.BufferAttribute(pointPositions, 3));
   const glowMaterial = new THREE.PointsMaterial({
     color: shape.color,
-    size: 34,
+    map: glowTexture,
+    size: 44,
     sizeAttenuation: false,
     transparent: true,
     opacity: 0.45,
     blending: THREE.AdditiveBlending,
-    depthTest: true,
+    depthTest: false,
     depthWrite: false,
   });
   glowMaterial.userData.baseOpacity = glowMaterial.opacity;
@@ -168,20 +171,41 @@ const createLevelStarConstellation = (star: LevelStar) => {
 
   const coreMaterial = new THREE.PointsMaterial({
     color: '#ffffff',
-    size: 6,
+    map: glowTexture,
+    size: 8,
     sizeAttenuation: false,
     transparent: true,
     opacity: 1,
     blending: THREE.AdditiveBlending,
-    depthTest: true,
+    depthTest: false,
     depthWrite: false,
   });
   coreMaterial.userData.baseOpacity = coreMaterial.opacity;
   coreMaterial.userData.baseSize = coreMaterial.size;
   group.add(new THREE.Points(pointGeometry, coreMaterial));
   group.userData.glowPoints = glowPoints;
+  group.userData.glowTexture = glowTexture;
   group.visible = false;
   return group;
+};
+
+const disposeLevelStarConstellation = (group: THREE.Group) => {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+  group.traverse((object) => {
+    if (object instanceof THREE.LineSegments || object instanceof THREE.Points) {
+      geometries.add(object.geometry);
+      const objectMaterials = Array.isArray(object.material) ? object.material : [object.material];
+      objectMaterials.forEach((material) => {
+        materials.add(material);
+        if (material instanceof THREE.PointsMaterial && material.map) textures.add(material.map);
+      });
+    }
+  });
+  geometries.forEach((geometry) => geometry.dispose());
+  materials.forEach((material) => material.dispose());
+  textures.forEach((texture) => texture.dispose());
 };
 
 const createBodyTexture = (body: PlanetConfig) => {
@@ -655,18 +679,11 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
     const previousConstellation = levelStarConstellationRef.current;
     if (previousConstellation) {
       scene.remove(previousConstellation);
-      previousConstellation.traverse((object) => {
-        if (object instanceof THREE.LineSegments || object instanceof THREE.Points) {
-          object.geometry.dispose();
-          if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose());
-          else object.material.dispose();
-        }
-      });
+      disposeLevelStarConstellation(previousConstellation);
     }
 
     const constellation = createLevelStarConstellation(selectedLevelStar);
-    const behindSystem = camera.position.clone().normalize().multiplyScalar(-720);
-    constellation.position.copy(behindSystem);
+    constellation.position.set(...getLevelStarPosition(selectedLevelStar.level));
     constellation.quaternion.copy(camera.quaternion);
     constellation.visible = true;
     scene.add(constellation);
@@ -1052,18 +1069,14 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       });
 
       starScene.add(solarSystem);
+      const starGlowTexture = createStarGlowTexture();
+      solarTextures.push(starGlowTexture);
 
       const levelStarPositions = new Float32Array(100 * 3);
       const levelStarColors = new Float32Array(100 * 3);
-      const levelStarGoldenAngle = Math.PI * (3 - Math.sqrt(5));
       for (let index = 0; index < 100; index++) {
-        const vertical = 1 - 2 * ((index + 0.5) / 100);
-        const horizontalRadius = Math.sqrt(1 - vertical * vertical);
-        const angle = index * levelStarGoldenAngle;
-        const radius = 760;
-        levelStarPositions[index * 3] = Math.cos(angle) * horizontalRadius * radius;
-        levelStarPositions[index * 3 + 1] = vertical * radius;
-        levelStarPositions[index * 3 + 2] = Math.sin(angle) * horizontalRadius * radius;
+        const [x, y, z] = getLevelStarPosition(index + 1);
+        levelStarPositions.set([x, y, z], index * 3);
         const level = index + 1;
         const color = level <= unlockedLevelStarsRef.current
           ? new THREE.Color(LEVEL_STAR_COLORS[getLevelStar(level).themeId])
@@ -1076,11 +1089,14 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       levelStarGeometry.setAttribute('color', new THREE.BufferAttribute(levelStarColors, 3));
       levelStarGeometry.setDrawRange(0, Math.min(100, Math.max(0, Math.floor(unlockedLevelStarsRef.current))));
       const levelStarMaterial = new THREE.PointsMaterial({
+        map: starGlowTexture,
         size: 12,
         sizeAttenuation: true,
         vertexColors: true,
         transparent: true,
         opacity: 1,
+        alphaTest: 0.035,
+        depthTest: false,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -1101,8 +1117,6 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         taskStarColors.set([1, 0.77, 0.31], index * 3);
         taskStarScales[index] = getTaskStarSizeScale(index + 1);
       }
-      const starGlowTexture = createStarGlowTexture();
-      solarTextures.push(starGlowTexture);
       const starMaterial = new THREE.PointsMaterial({
         map: starGlowTexture,
         size: compact ? 11 : 9.5,
@@ -1143,6 +1157,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       const newStarGlowGeometry = new THREE.BufferGeometry();
       newStarGlowGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
       const newStarGlowMaterial = new THREE.PointsMaterial({
+        map: starGlowTexture,
         color: '#ffe9a8',
         size: 18,
         sizeAttenuation: true,
@@ -1446,13 +1461,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         backgroundMaterial.dispose();
         const constellation = levelStarConstellationRef.current;
         if (constellation) {
-          constellation.traverse((object) => {
-            if (object instanceof THREE.LineSegments || object instanceof THREE.Points) {
-              object.geometry.dispose();
-              if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose());
-              else object.material.dispose();
-            }
-          });
+          disposeLevelStarConstellation(constellation);
         }
         renderer.dispose();
         taskStarPointsRef.current = null;
