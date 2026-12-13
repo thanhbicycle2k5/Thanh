@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { countUnlockedStars, getCatLevel, getCatLevelProgress, getCatLevelProgressDetails, getStarIdAtOffset, getStarName, getTaskStarPosition } from './cosmicProgress';
+import { countUnlockedStars, getCatLevel, getCatLevelProgress, getCatLevelProgressDetails, getStarIdAtOffset, getStarName, getTaskStarPosition, getTaskStarSizeScale } from './cosmicProgress';
 import type { Plan } from '../types';
 
 const plan = (id: string, color: Plan['color'], overrides: Partial<Plan> = {}): Plan => ({
@@ -58,6 +58,15 @@ test('star IDs wrap across the catalog boundary without leaving the valid range'
   assert.equal(getStarIdAtOffset(999_998, 1), 999_999);
   assert.equal(getStarIdAtOffset(999_998, 2), 1);
   assert.equal(getStarIdAtOffset(1, -1), 999_999);
+});
+
+test('task star sizes are deterministic with subtle small, medium, and standout tiers', () => {
+  const scales = Array.from({ length: 128 }, (_, index) => getTaskStarSizeScale(index + 1));
+  assert.equal(getTaskStarSizeScale(1), getTaskStarSizeScale(1));
+  assert.ok(scales.includes(0.82));
+  assert.ok(scales.includes(1.12));
+  assert.ok(scales.includes(1.55));
+  assert.throws(() => getTaskStarSizeScale(1_000_000), RangeError);
 });
 
 test('task star positions are deterministic and spread in 3D around the solar system', () => {

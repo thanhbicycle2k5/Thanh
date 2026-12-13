@@ -144,6 +144,19 @@ export const getTaskStarPosition = (starId: number): [number, number, number] =>
   ];
 };
 
+export const getTaskStarSizeScale = (starId: number) => {
+  if (!Number.isInteger(starId) || starId < 1 || starId > MAX_COSMIC_STARS) {
+    throw new RangeError(`Star ID must be between 1 and ${MAX_COSMIC_STARS}`);
+  }
+
+  let seed = (starId * 2_269_544_779 + 1_234_567) >>> 0;
+  seed = (seed * 1_664_525 + 1_013_904_223) >>> 0;
+  const variation = seed / 4_294_967_296;
+  if (variation < 0.72) return 0.82;
+  if (variation < 0.96) return 1.12;
+  return 1.55;
+};
+
 export const countUnlockedStars = (plans: Plan[]) => {
   const awardedPlanIds = new Set(
     plans

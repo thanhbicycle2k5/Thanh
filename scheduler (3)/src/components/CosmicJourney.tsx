@@ -21,7 +21,7 @@ import {
   SkipForward,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { getStarName, getTaskStarPosition, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
+import { getStarName, getTaskStarPosition, getTaskStarSizeScale, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
 import { getLevelStar, type LevelStar } from '../lib/levelStars';
 import { getLevelStarConstellationShape } from './LevelStarConstellation';
 import { playStarSparkleSound } from '../lib/sounds';
@@ -322,6 +322,29 @@ const createBodyTexture = (body: PlanetConfig) => {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+  return texture;
+};
+
+const createStarGlowTexture = () => {
+  const dimension = 32;
+  const data = new Uint8Array(dimension * dimension * 4);
+  for (let y = 0; y < dimension; y++) {
+    for (let x = 0; x < dimension; x++) {
+      const dx = (x + 0.5 - dimension / 2) / (dimension / 2);
+      const dy = (y + 0.5 - dimension / 2) / (dimension / 2);
+      const alpha = Math.round(Math.max(0, 1 - Math.hypot(dx, dy)) ** 2 * 255);
+      const offset = (y * dimension + x) * 4;
+      data[offset] = 255;
+      data[offset + 1] = 255;
+      data[offset + 2] = 255;
+      data[offset + 3] = alpha;
+    }
+  }
+  const texture = new THREE.DataTexture(data, dimension, dimension, THREE.RGBAFormat);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
   return texture;
 };
 
@@ -810,30 +833,38 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
     const previousCount = geometry.drawRange.count;
     const positionAttribute = geometry.getAttribute('position') as THREE.BufferAttribute;
     const colorAttribute = geometry.getAttribute('color') as THREE.BufferAttribute;
+    const scaleAttribute = geometry.getAttribute('starScale') as THREE.BufferAttribute;
 
     if (count * 3 > positionAttribute.array.length) {
       const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(count)));
       const positions = new Float32Array(capacity * 3);
       const colors = new Float32Array(capacity * 3);
+      const scales = new Float32Array(capacity);
       positions.set((positionAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count) * 3));
       colors.set((colorAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count) * 3));
+      scales.set((scaleAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count)));
       geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geometry.setAttribute('starScale', new THREE.BufferAttribute(scales, 1));
     }
 
     const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
     const colors = geometry.getAttribute('color') as THREE.BufferAttribute;
+    const scales = geometry.getAttribute('starScale') as THREE.BufferAttribute;
     const positionArray = positions.array as Float32Array;
     const colorArray = colors.array as Float32Array;
+    const scaleArray = scales.array as Float32Array;
     for (let index = Math.min(previousCount, count); index < count; index++) {
       const [x, y, z] = getTaskStarPosition(index + 1);
       positionArray.set([x, y, z], index * 3);
       colorArray.set([1, 0.77, 0.31], index * 3);
+      scaleArray[index] = getTaskStarSizeScale(index + 1);
     }
     geometry.setDrawRange(0, count);
     if (count > previousCount) {
       positions.needsUpdate = true;
       colors.needsUpdate = true;
+      scales.needsUpdate = true;
     }
   }, [sceneReady, unlockedStars]);
 
@@ -1046,30 +1077,58 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       const taskStarCount = Math.min(MAX_COSMIC_STARS, Math.max(0, Math.floor(unlockedStarsRef.current)));
       const taskStarPositions = new Float32Array(taskStarCount * 3);
       const taskStarColors = new Float32Array(taskStarCount * 3);
+      const taskStarScales = new Float32Array(taskStarCount);
       for (let index = 0; index < taskStarCount; index++) {
         const [x, y, z] = getTaskStarPosition(index + 1);
         taskStarPositions.set([x, y, z], index * 3);
         taskStarColors.set([1, 0.77, 0.31], index * 3);
+        taskStarScales[index] = getTaskStarSizeScale(index + 1);
       }
+      const starGlowTexture = createStarGlowTexture();
+      solarTextures.push(starGlowTexture);
       const starMaterial = new THREE.PointsMaterial({
-        size: compact ? 4.5 : 4,
+        map: starGlowTexture,
+        size: compact ? 11 : 9.5,
         sizeAttenuation: true,
         vertexColors: true,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.96,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
+      starMaterial.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <common>',
+          '#include <common>\nattribute float starScale;',
+        );
+        shader.vertexShader = shader.vertexShader.replace(
+          'gl_PointSize = size;',
+          'gl_PointSize = size * starScale;',
+        );
+      };
       const taskStarGeometry = new THREE.BufferGeometry();
       taskStarGeometry.setAttribute('position', new THREE.BufferAttribute(taskStarPositions, 3));
       taskStarGeometry.setAttribute('color', new THREE.BufferAttribute(taskStarColors, 3));
+      taskStarGeometry.setAttribute('starScale', new THREE.BufferAttribute(taskStarScales, 1));
       taskStarGeometry.setDrawRange(0, taskStarCount);
       taskStarGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2_200);
       const taskStarPoints = new THREE.Points(taskStarGeometry, starMaterial);
       taskStarPointsRef.current = taskStarPoints;
       starScene.add(taskStarPoints);
+      const starHaloMaterial = new THREE.PointsMaterial({
+        map: starGlowTexture,
+        size: 26,
+        sizeAttenuation: true,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const taskStarHalos = new THREE.Points(taskStarGeometry, starHaloMaterial);
+      starScene.add(taskStarHalos);
       solarGeometries.push(taskStarGeometry);
-      solarMaterials.push(starMaterial);
+      solarMaterials.push(starMaterial, starHaloMaterial);
 
       const newStarGlowGeometry = new THREE.BufferGeometry();
       newStarGlowGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
@@ -1102,7 +1161,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       resize();
 
       const raycaster = new THREE.Raycaster();
-      raycaster.params.Points!.threshold = 5;
+      raycaster.params.Points!.threshold = 8;
       const updatePointer = (event: PointerEvent) => {
         const rect = canvas.getBoundingClientRect();
         const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -1261,8 +1320,17 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         const galaxyProgress = Math.log1p(unlockedStarsRef.current) / Math.log1p(MAX_COSMIC_STARS);
         backgroundMaterial.uniforms.uGalaxyReveal.value = zoomOut;
         backgroundMaterial.uniforms.uGalaxyProgress.value = galaxyProgress;
-        starMaterial.size = THREE.MathUtils.lerp(compact ? 4.5 : 4, compact ? 2.5 : 2.25, zoomOut);
-        starMaterial.opacity = THREE.MathUtils.lerp(0.92, 0.52, zoomOut);
+        const zoomScale = THREE.MathUtils.clamp(
+          Math.tan(THREE.MathUtils.degToRad(starCamera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(68 / 2)),
+          1,
+          1.55,
+        );
+        starMaterial.size = (compact ? 11 : 9.5) * zoomScale;
+        starMaterial.opacity = THREE.MathUtils.lerp(0.96, 0.82, zoomOut)
+          * THREE.MathUtils.lerp(1, 0.78, galaxyProgress);
+        starHaloMaterial.size = starMaterial.size * 2.6;
+        starHaloMaterial.opacity = THREE.MathUtils.lerp(0.12, 0.035, galaxyProgress)
+          * THREE.MathUtils.lerp(1, 0.8, zoomOut);
         sun.rotation.y = elapsed * 0.12;
         orbitalBodies.forEach(({ id, pivot, planet, speed, spin, phase }) => {
           pivot.rotation.z = phase + elapsed * speed;
