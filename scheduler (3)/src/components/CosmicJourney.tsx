@@ -134,15 +134,22 @@ const LEVEL_STAR_COLORS: Record<LevelStar['themeId'], string> = {
 
 const TASK_STAR_INSTANCE_CHUNK_SIZE = 8_192;
 const TASK_STAR_INSTANCE_COLORS = [
-  new THREE.Color('#fff0dc'),
-  new THREE.Color('#d9f3ff'),
-  new THREE.Color('#baf2e3'),
-  new THREE.Color('#ffe2a8'),
+  new THREE.Color('#fff4e6'),
+  new THREE.Color('#cceeff'),
+  new THREE.Color('#b9f4e3'),
+  new THREE.Color('#ffe4ad'),
+  new THREE.Color('#d5c7ff'),
+  new THREE.Color('#ffd1e1'),
+  new THREE.Color('#c6d6ff'),
 ];
 
-const getTaskStarInstanceColor = (starId: number) => (
-  TASK_STAR_INSTANCE_COLORS[(Math.imul(starId, 2_654_435_761) >>> 0) % TASK_STAR_INSTANCE_COLORS.length]
-);
+const getTaskStarInstanceColor = (starId: number) => {
+  let seed = Math.imul(starId, 0x9e3779b1);
+  seed ^= seed >>> 16;
+  seed = Math.imul(seed, 0x85ebca6b);
+  seed ^= seed >>> 13;
+  return TASK_STAR_INSTANCE_COLORS[(seed >>> 0) % TASK_STAR_INSTANCE_COLORS.length];
+};
 
 const createTaskStarInstanceChunk = (
   geometry: THREE.SphereGeometry,
@@ -911,16 +918,22 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
     const geometry = points.geometry;
     const previousCount = geometry.drawRange.count;
     const positionAttribute = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const colorAttribute = geometry.getAttribute('color') as THREE.BufferAttribute;
 
     if (count > positionAttribute.count) {
       const capacity = Math.max(1, 2 ** Math.ceil(Math.log2(count)));
       const positions = new Float32Array(capacity * 3);
+      const colors = new Uint8Array(capacity * 3);
       positions.set((positionAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count) * 3));
+      colors.set((colorAttribute.array as Uint8Array).subarray(0, Math.min(previousCount, count) * 3));
       geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.Uint8BufferAttribute(colors, 3, true));
     }
 
     const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const colors = geometry.getAttribute('color') as THREE.BufferAttribute;
     const positionArray = positions.array as Float32Array;
+    const colorArray = colors.array as Uint8Array;
     const updatedChunks = new Set<THREE.InstancedMesh>();
     const transform = new THREE.Object3D();
     for (let index = Math.min(previousCount, count); index < count; index++) {
@@ -940,12 +953,17 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
 
       const [x, y, z] = setTaskStarInstance(chunk, instanceIndex, starId, transform);
       positionArray.set([x, y, z], index * 3);
+      const color = getTaskStarInstanceColor(starId);
+      colorArray[index * 3] = Math.round(color.r * 255);
+      colorArray[index * 3 + 1] = Math.round(color.g * 255);
+      colorArray[index * 3 + 2] = Math.round(color.b * 255);
       chunk.count = Math.max(chunk.count, instanceIndex + 1);
       updatedChunks.add(chunk);
     }
     geometry.setDrawRange(0, count);
     if (count !== previousCount) {
       positions.needsUpdate = true;
+      colors.needsUpdate = true;
       taskStarInstanceChunksRef.current.forEach((chunk) => {
         const arm = Number(chunk.userData.taskStarArm);
         const chunkIndex = Number(chunk.userData.taskStarChunkIndex);
@@ -1182,10 +1200,11 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
 
       const taskStarCount = Math.min(MAX_COSMIC_STARS, Math.max(0, Math.floor(unlockedStarsRef.current)));
       const taskStarPositions = new Float32Array(taskStarCount * 3);
+      const taskStarColors = new Uint8Array(taskStarCount * 3);
       const taskStarSphereGeometry = new THREE.SphereGeometry(1, 8, 6);
       const taskStarSphereMaterial = new THREE.MeshStandardMaterial({
         color: '#ffffff',
-        emissive: '#8ccbd3',
+        emissive: '#ffffff',
         emissiveIntensity: 0.3,
         roughness: 0.3,
         metalness: 0.01,
@@ -1195,14 +1214,34 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         shader.uniforms.uStarTime = taskStarPulseTimeUniform;
         shader.vertexShader = shader.vertexShader.replace(
           '#include <common>',
-          '#include <common>\nuniform float uStarTime;',
+          `#include <common>
+uniform float uStarTime;
+#ifdef USE_INSTANCING_COLOR
+varying vec3 vTaskStarColor;
+#endif`,
         );
         shader.vertexShader = shader.vertexShader.replace(
           '#include <color_vertex>',
           `#include <color_vertex>
 #ifdef USE_INSTANCING_COLOR
   float starPulsePhase = dot(instanceMatrix[3].xyz, vec3(0.013, 0.017, 0.021));
-  vColor.rgb *= 0.97 + 0.03 * sin(uStarTime * 1.65 + starPulsePhase);
+  float starPulse = 0.97 + 0.03 * sin(uStarTime * 1.65 + starPulsePhase);
+  vColor.rgb *= starPulse;
+  vTaskStarColor = instanceColor.rgb * starPulse;
+#endif`,
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <common>',
+          `#include <common>
+#ifdef USE_INSTANCING_COLOR
+varying vec3 vTaskStarColor;
+#endif`,
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+#ifdef USE_INSTANCING_COLOR
+  totalEmissiveRadiance *= vTaskStarColor;
 #endif`,
         );
       };
@@ -1224,17 +1263,23 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         }
         const [x, y, z] = setTaskStarInstance(chunk, instanceIndex, index + 1, taskStarTransform);
         taskStarPositions.set([x, y, z], index * 3);
+        const color = getTaskStarInstanceColor(index + 1);
+        taskStarColors[index * 3] = Math.round(color.r * 255);
+        taskStarColors[index * 3 + 1] = Math.round(color.g * 255);
+        taskStarColors[index * 3 + 2] = Math.round(color.b * 255);
         chunk.count = instanceIndex + 1;
       }
       const taskStarGeometry = new THREE.BufferGeometry();
       taskStarGeometry.setAttribute('position', new THREE.BufferAttribute(taskStarPositions, 3));
+      taskStarGeometry.setAttribute('color', new THREE.Uint8BufferAttribute(taskStarColors, 3, true));
       taskStarGeometry.setDrawRange(0, taskStarCount);
       taskStarGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2_200);
       const taskStarHaloMaterial = new THREE.PointsMaterial({
         map: starGlowTexture,
-        color: '#c4f1ff',
+        color: '#ffffff',
         size: 14,
         sizeAttenuation: false,
+        vertexColors: true,
         transparent: true,
         opacity: 0.08,
         depthWrite: false,
