@@ -130,14 +130,18 @@ export const getTaskStarPosition = (starId: number): [number, number, number] =>
     seed = (seed * 1_664_525 + 1_013_904_223) >>> 0;
     return seed / 4_294_967_296;
   };
-  const zeroBasedId = starId - 1;
-  const arm = zeroBasedId % 4;
-  const armProgress = Math.floor(zeroBasedId / 4) / Math.ceil(MAX_COSMIC_STARS / 4);
-  const radius = 950 + 2_200 * Math.sqrt(armProgress) + (random() - 0.5) * 26;
-  const angle = arm * Math.PI / 2 + radius * 0.0022 + (random() - 0.5) * 0.28;
-  const depth = (random() - 0.5) * 220;
+  const expansion = 1 - Math.exp(-(starId - 1) / 4_000);
+  const radius = 720 + 1_250 * expansion + (random() - 0.5) * 90;
+  const vertical = random() * 2 - 1;
+  const azimuth = random() * Math.PI * 2;
+  const horizontalRadius = Math.sqrt(1 - vertical * vertical) * radius;
+  const depthRadius = 110 + (radius - 720) * 0.45;
 
-  return [Math.cos(angle) * radius, Math.sin(angle) * radius, depth];
+  return [
+    Math.cos(azimuth) * horizontalRadius,
+    Math.sin(azimuth) * horizontalRadius,
+    vertical * depthRadius,
+  ];
 };
 
 export const countUnlockedStars = (plans: Plan[]) => {

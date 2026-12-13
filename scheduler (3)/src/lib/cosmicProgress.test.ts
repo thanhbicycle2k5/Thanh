@@ -60,13 +60,24 @@ test('star IDs wrap across the catalog boundary without leaving the valid range'
   assert.equal(getStarIdAtOffset(1, -1), 999_999);
 });
 
-test('task star positions are deterministic and form a bounded spiral galaxy', () => {
+test('task star positions are deterministic and spread in 3D around the solar system', () => {
   const firstPosition = getTaskStarPosition(1);
   assert.deepEqual(getTaskStarPosition(1), firstPosition);
   assert.notDeepEqual(getTaskStarPosition(2), firstPosition);
   assert.ok(firstPosition.every(Number.isFinite));
-  assert.ok(Math.hypot(...firstPosition) > 800);
-  assert.ok(Math.hypot(...getTaskStarPosition(999_999)) < 3_300);
+  assert.ok(Math.hypot(...firstPosition) > 650);
+  assert.ok(Math.hypot(...firstPosition) < 800);
+  assert.ok(Math.hypot(...getTaskStarPosition(999_999)) < 2_200);
+
+  const firstStars = Array.from({ length: 128 }, (_, index) => getTaskStarPosition(index + 1));
+  const occupiedOctants = new Set(firstStars.map(([x, y, z]) => `${x < 0}:${y < 0}:${z < 0}`));
+  assert.equal(occupiedOctants.size, 8);
+  assert.ok(firstStars.some(([, , z]) => z < -100));
+  assert.ok(firstStars.some(([, , z]) => z > 100));
+  const earlyLayer = firstStars.map((position) => Math.hypot(...position));
+  const laterLayer = Array.from({ length: 128 }, (_, index) => getTaskStarPosition(index + 3_000));
+  assert.ok(Math.max(...laterLayer.map((position) => Math.hypot(...position))) > Math.max(...earlyLayer));
+  assert.ok(Math.max(...laterLayer.map(([, , z]) => Math.abs(z))) > Math.max(...firstStars.map(([, , z]) => Math.abs(z))));
   assert.throws(() => getTaskStarPosition(0), RangeError);
 });
 

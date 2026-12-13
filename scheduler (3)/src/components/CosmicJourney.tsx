@@ -1045,7 +1045,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       taskStarGeometry.setAttribute('position', new THREE.BufferAttribute(taskStarPositions, 3));
       taskStarGeometry.setAttribute('color', new THREE.BufferAttribute(taskStarColors, 3));
       taskStarGeometry.setDrawRange(0, taskStarCount);
-      taskStarGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3_300);
+      taskStarGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2_200);
       const taskStarPoints = new THREE.Points(taskStarGeometry, starMaterial);
       taskStarPointsRef.current = taskStarPoints;
       starScene.add(taskStarPoints);
