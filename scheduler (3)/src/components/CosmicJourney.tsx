@@ -118,6 +118,49 @@ const LEVEL_STAR_COLORS: Record<LevelStar['themeId'], string> = {
   task2goal: '#fcd34d',
 };
 
+const TASK_STAR_INSTANCE_CHUNK_SIZE = 8_192;
+const TASK_STAR_INSTANCE_COLORS = [
+  new THREE.Color('#f0b64d'),
+  new THREE.Color('#ffd579'),
+  new THREE.Color('#fff0c2'),
+];
+
+const getTaskStarInstanceColor = (scale: number) => (
+  scale >= 1.5 ? TASK_STAR_INSTANCE_COLORS[2]
+    : scale >= 1 ? TASK_STAR_INSTANCE_COLORS[1]
+      : TASK_STAR_INSTANCE_COLORS[0]
+);
+
+const createTaskStarInstanceChunk = (
+  geometry: THREE.SphereGeometry,
+  material: THREE.MeshStandardMaterial,
+  arm: number,
+  chunkIndex: number,
+) => {
+  const mesh = new THREE.InstancedMesh(geometry, material, TASK_STAR_INSTANCE_CHUNK_SIZE);
+  mesh.count = 0;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.userData.taskStarArm = arm;
+  mesh.userData.taskStarChunkIndex = chunkIndex;
+  return mesh;
+};
+
+const setTaskStarInstance = (
+  mesh: THREE.InstancedMesh,
+  instanceIndex: number,
+  starId: number,
+  transform: THREE.Object3D,
+) => {
+  const [x, y, z] = getTaskStarPosition(starId);
+  const sizeScale = getTaskStarSizeScale(starId);
+  transform.position.set(x, y, z);
+  transform.scale.setScalar(3.6 * sizeScale);
+  transform.updateMatrix();
+  mesh.setMatrixAt(instanceIndex, transform.matrix);
+  mesh.setColorAt(instanceIndex, getTaskStarInstanceColor(sizeScale));
+  return [x, y, z] as const;
+};
+
 const createLevelStarConstellation = (star: LevelStar) => {
   const shape = getLevelStarConstellationShape(star.level);
   const group = new THREE.Group();
@@ -372,23 +415,6 @@ const createStarGlowTexture = () => {
   return texture;
 };
 
-const applyStarPointSizeBounds = (material: THREE.PointsMaterial, minSize: number, maxSize: number) => {
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <common>',
-      '#include <common>\nattribute float starScale;',
-    );
-    shader.vertexShader = shader.vertexShader.replace(
-      'gl_PointSize = size;',
-      'gl_PointSize = size * starScale;',
-    );
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <logdepthbuf_vertex>',
-      `gl_PointSize = clamp(gl_PointSize, ${minSize.toFixed(1)}, ${maxSize.toFixed(1)});\n#include <logdepthbuf_vertex>`,
-    );
-  };
-};
-
 const nebulaVertexShader = `
   varying vec2 vUv;
   void main() {
@@ -570,6 +596,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const taskStarPointsRef = React.useRef<THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null>(null);
+  const taskStarInstanceChunksRef = React.useRef(new Map<string, THREE.InstancedMesh>());
+  const taskStarSphereGeometryRef = React.useRef<THREE.SphereGeometry | null>(null);
+  const taskStarSphereMaterialRef = React.useRef<THREE.MeshStandardMaterial | null>(null);
   const newStarGlowRef = React.useRef<THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null>(null);
   const newStarGlowStartedAtRef = React.useRef<number | null>(null);
   const cameraRef = React.useRef<THREE.PerspectiveCamera | null>(null);
@@ -860,45 +889,70 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
   React.useEffect(() => {
     unlockedStarsRef.current = unlockedStars;
     const points = taskStarPointsRef.current;
-    if (!points) return;
+    const starScene = starSceneRef.current;
+    const sphereGeometry = taskStarSphereGeometryRef.current;
+    const sphereMaterial = taskStarSphereMaterialRef.current;
+    if (!points || !starScene || !sphereGeometry || !sphereMaterial) return;
 
     const count = Math.min(MAX_COSMIC_STARS, Math.max(0, Math.floor(unlockedStars)));
     const geometry = points.geometry;
     const previousCount = geometry.drawRange.count;
     const positionAttribute = geometry.getAttribute('position') as THREE.BufferAttribute;
-    const colorAttribute = geometry.getAttribute('color') as THREE.BufferAttribute;
-    const scaleAttribute = geometry.getAttribute('starScale') as THREE.BufferAttribute;
 
-    if (count * 3 > positionAttribute.array.length) {
-      const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(count)));
+    if (count > positionAttribute.count) {
+      const capacity = Math.max(1, 2 ** Math.ceil(Math.log2(count)));
       const positions = new Float32Array(capacity * 3);
-      const colors = new Float32Array(capacity * 3);
-      const scales = new Float32Array(capacity);
       positions.set((positionAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count) * 3));
-      colors.set((colorAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count) * 3));
-      scales.set((scaleAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count)));
       geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geometry.setAttribute('starScale', new THREE.BufferAttribute(scales, 1));
     }
 
     const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
-    const colors = geometry.getAttribute('color') as THREE.BufferAttribute;
-    const scales = geometry.getAttribute('starScale') as THREE.BufferAttribute;
     const positionArray = positions.array as Float32Array;
-    const colorArray = colors.array as Float32Array;
-    const scaleArray = scales.array as Float32Array;
+    const updatedChunks = new Set<THREE.InstancedMesh>();
+    const transform = new THREE.Object3D();
     for (let index = Math.min(previousCount, count); index < count; index++) {
-      const [x, y, z] = getTaskStarPosition(index + 1);
+      const starId = index + 1;
+      const zeroBasedId = index;
+      const arm = zeroBasedId % 3;
+      const armStarIndex = Math.floor(zeroBasedId / 3);
+      const chunkIndex = Math.floor(armStarIndex / TASK_STAR_INSTANCE_CHUNK_SIZE);
+      const instanceIndex = armStarIndex % TASK_STAR_INSTANCE_CHUNK_SIZE;
+      const chunkKey = `${arm}:${chunkIndex}`;
+      let chunk = taskStarInstanceChunksRef.current.get(chunkKey);
+      if (!chunk) {
+        chunk = createTaskStarInstanceChunk(sphereGeometry, sphereMaterial, arm, chunkIndex);
+        taskStarInstanceChunksRef.current.set(chunkKey, chunk);
+        starScene.add(chunk);
+      }
+
+      const [x, y, z] = setTaskStarInstance(chunk, instanceIndex, starId, transform);
       positionArray.set([x, y, z], index * 3);
-      colorArray.set([1, 0.77, 0.31], index * 3);
-      scaleArray[index] = getTaskStarSizeScale(index + 1);
+      chunk.count = Math.max(chunk.count, instanceIndex + 1);
+      updatedChunks.add(chunk);
     }
     geometry.setDrawRange(0, count);
-    if (count > previousCount) {
+    if (count !== previousCount) {
       positions.needsUpdate = true;
-      colors.needsUpdate = true;
-      scales.needsUpdate = true;
+      taskStarInstanceChunksRef.current.forEach((chunk) => {
+        const arm = Number(chunk.userData.taskStarArm);
+        const chunkIndex = Number(chunk.userData.taskStarChunkIndex);
+        const starsInArm = count > arm ? Math.floor((count - 1 - arm) / 3) + 1 : 0;
+        const chunkStart = chunkIndex * TASK_STAR_INSTANCE_CHUNK_SIZE;
+        const chunkCount = THREE.MathUtils.clamp(
+          starsInArm - chunkStart,
+          0,
+          TASK_STAR_INSTANCE_CHUNK_SIZE,
+        );
+        if (chunk.count !== chunkCount) {
+          chunk.count = chunkCount;
+          updatedChunks.add(chunk);
+        }
+      });
+      updatedChunks.forEach((chunk) => {
+        chunk.instanceMatrix.needsUpdate = true;
+        if (chunk.instanceColor) chunk.instanceColor.needsUpdate = true;
+        chunk.computeBoundingSphere();
+      });
     }
   }, [sceneReady, unlockedStars]);
 
@@ -996,6 +1050,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       renderer.autoClear = false;
 
       const solarSystem = new THREE.Group();
+      const taskStarKeyLight = new THREE.DirectionalLight('#ffe5b6', 0.7);
+      taskStarKeyLight.position.set(-900, 1_300, 1_000);
+      starScene.add(taskStarKeyLight);
       const sunGeometry = new THREE.SphereGeometry(SUN_BODY.size, 32, 24);
       const sunTexture = createBodyTexture(SUN_BODY);
       if (sunTexture) solarTextures.push(sunTexture);
@@ -1109,50 +1166,50 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
 
       const taskStarCount = Math.min(MAX_COSMIC_STARS, Math.max(0, Math.floor(unlockedStarsRef.current)));
       const taskStarPositions = new Float32Array(taskStarCount * 3);
-      const taskStarColors = new Float32Array(taskStarCount * 3);
-      const taskStarScales = new Float32Array(taskStarCount);
-      for (let index = 0; index < taskStarCount; index++) {
-        const [x, y, z] = getTaskStarPosition(index + 1);
-        taskStarPositions.set([x, y, z], index * 3);
-        taskStarColors.set([1, 0.77, 0.31], index * 3);
-        taskStarScales[index] = getTaskStarSizeScale(index + 1);
-      }
-      const starMaterial = new THREE.PointsMaterial({
-        map: starGlowTexture,
-        size: compact ? 11 : 9.5,
-        sizeAttenuation: true,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.96,
-        alphaTest: 0.035,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
+      const taskStarSphereGeometry = new THREE.SphereGeometry(1, 8, 6);
+      const taskStarSphereMaterial = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        emissive: '#55380f',
+        emissiveIntensity: 0.18,
+        roughness: 0.42,
+        metalness: 0.04,
       });
-      applyStarPointSizeBounds(starMaterial, 2.5, 26);
+      const taskStarInstanceChunks = new Map<string, THREE.InstancedMesh>();
+      const taskStarTransform = new THREE.Object3D();
+      for (let index = 0; index < taskStarCount; index++) {
+        const zeroBasedId = index;
+        const arm = zeroBasedId % 3;
+        const armStarIndex = Math.floor(zeroBasedId / 3);
+        const chunkIndex = Math.floor(armStarIndex / TASK_STAR_INSTANCE_CHUNK_SIZE);
+        const instanceIndex = armStarIndex % TASK_STAR_INSTANCE_CHUNK_SIZE;
+        const chunkKey = `${arm}:${chunkIndex}`;
+        let chunk = taskStarInstanceChunks.get(chunkKey);
+        if (!chunk) {
+          chunk = createTaskStarInstanceChunk(taskStarSphereGeometry, taskStarSphereMaterial, arm, chunkIndex);
+          taskStarInstanceChunks.set(chunkKey, chunk);
+          starScene.add(chunk);
+        }
+        const [x, y, z] = setTaskStarInstance(chunk, instanceIndex, index + 1, taskStarTransform);
+        taskStarPositions.set([x, y, z], index * 3);
+        chunk.count = instanceIndex + 1;
+      }
       const taskStarGeometry = new THREE.BufferGeometry();
       taskStarGeometry.setAttribute('position', new THREE.BufferAttribute(taskStarPositions, 3));
-      taskStarGeometry.setAttribute('color', new THREE.BufferAttribute(taskStarColors, 3));
-      taskStarGeometry.setAttribute('starScale', new THREE.BufferAttribute(taskStarScales, 1));
       taskStarGeometry.setDrawRange(0, taskStarCount);
       taskStarGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2_200);
-      const taskStarPoints = new THREE.Points(taskStarGeometry, starMaterial);
+      const taskStarPickingMaterial = new THREE.PointsMaterial({ size: 1 });
+      const taskStarPoints = new THREE.Points(taskStarGeometry, taskStarPickingMaterial);
       taskStarPointsRef.current = taskStarPoints;
-      starScene.add(taskStarPoints);
-      const starHaloMaterial = new THREE.PointsMaterial({
-        map: starGlowTexture,
-        size: 26,
-        sizeAttenuation: true,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.12,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
+      taskStarInstanceChunks.forEach((chunk) => {
+        chunk.instanceMatrix.needsUpdate = true;
+        if (chunk.instanceColor) chunk.instanceColor.needsUpdate = true;
+        chunk.computeBoundingSphere();
       });
-      applyStarPointSizeBounds(starHaloMaterial, 0.75, 42);
-      const taskStarHalos = new THREE.Points(taskStarGeometry, starHaloMaterial);
-      starScene.add(taskStarHalos);
-      solarGeometries.push(taskStarGeometry);
-      solarMaterials.push(starMaterial, starHaloMaterial);
+      taskStarInstanceChunksRef.current = taskStarInstanceChunks;
+      taskStarSphereGeometryRef.current = taskStarSphereGeometry;
+      taskStarSphereMaterialRef.current = taskStarSphereMaterial;
+      solarGeometries.push(taskStarGeometry, taskStarSphereGeometry);
+      solarMaterials.push(taskStarPickingMaterial, taskStarSphereMaterial);
 
       const newStarGlowGeometry = new THREE.BufferGeometry();
       newStarGlowGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
@@ -1345,17 +1402,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         const galaxyProgress = Math.log1p(unlockedStarsRef.current) / Math.log1p(MAX_COSMIC_STARS);
         backgroundMaterial.uniforms.uGalaxyReveal.value = zoomOut;
         backgroundMaterial.uniforms.uGalaxyProgress.value = galaxyProgress;
-        const defaultFovTangent = Math.tan(THREE.MathUtils.degToRad(68 / 2));
-        const currentFovTangent = Math.tan(THREE.MathUtils.degToRad(starCamera.fov / 2));
-        const zoomScale = starCamera.fov < 68
-          ? THREE.MathUtils.clamp(defaultFovTangent / currentFovTangent, 1, 1.6)
-          : THREE.MathUtils.clamp(currentFovTangent / defaultFovTangent, 1, 1.55);
-        starMaterial.size = (compact ? 11 : 9.5) * zoomScale;
-        starMaterial.opacity = THREE.MathUtils.lerp(0.96, 0.82, zoomOut)
-          * THREE.MathUtils.lerp(1, 0.78, galaxyProgress);
-        starHaloMaterial.size = starMaterial.size * 2.6;
-        starHaloMaterial.opacity = THREE.MathUtils.lerp(0.12, 0.035, galaxyProgress)
-          * THREE.MathUtils.lerp(1, 0.8, zoomOut);
+        taskStarSphereMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.18, 0.3, zoomOut);
         sun.rotation.y = elapsed * 0.12;
         orbitalBodies.forEach(({ id, pivot, planet, speed, spin, phase }) => {
           pivot.rotation.z = phase + elapsed * speed;
@@ -1465,6 +1512,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         }
         renderer.dispose();
         taskStarPointsRef.current = null;
+        taskStarInstanceChunksRef.current.clear();
+        taskStarSphereGeometryRef.current = null;
+        taskStarSphereMaterialRef.current = null;
         newStarGlowRef.current = null;
         levelStarPointsRef.current = null;
         levelStarConstellationRef.current = null;
@@ -1480,6 +1530,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
       backgroundQuad.geometry.dispose();
       backgroundMaterial.dispose();
       taskStarPointsRef.current = null;
+      taskStarInstanceChunksRef.current.clear();
+      taskStarSphereGeometryRef.current = null;
+      taskStarSphereMaterialRef.current = null;
       newStarGlowRef.current = null;
       levelStarPointsRef.current = null;
       starSceneRef.current = null;
