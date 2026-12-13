@@ -348,6 +348,23 @@ const createStarGlowTexture = () => {
   return texture;
 };
 
+const applyStarPointSizeBounds = (material: THREE.PointsMaterial, minSize: number, maxSize: number) => {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nattribute float starScale;',
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      'gl_PointSize = size;',
+      'gl_PointSize = size * starScale;',
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <logdepthbuf_vertex>',
+      `gl_PointSize = clamp(gl_PointSize, ${minSize.toFixed(1)}, ${maxSize.toFixed(1)});\n#include <logdepthbuf_vertex>`,
+    );
+  };
+};
+
 const nebulaVertexShader = `
   varying vec2 vUv;
   void main() {
@@ -1093,19 +1110,11 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         vertexColors: true,
         transparent: true,
         opacity: 0.96,
+        alphaTest: 0.035,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      starMaterial.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader.replace(
-          '#include <common>',
-          '#include <common>\nattribute float starScale;',
-        );
-        shader.vertexShader = shader.vertexShader.replace(
-          'gl_PointSize = size;',
-          'gl_PointSize = size * starScale;',
-        );
-      };
+      applyStarPointSizeBounds(starMaterial, 2.5, 26);
       const taskStarGeometry = new THREE.BufferGeometry();
       taskStarGeometry.setAttribute('position', new THREE.BufferAttribute(taskStarPositions, 3));
       taskStarGeometry.setAttribute('color', new THREE.BufferAttribute(taskStarColors, 3));
@@ -1125,6 +1134,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
+      applyStarPointSizeBounds(starHaloMaterial, 0.75, 42);
       const taskStarHalos = new THREE.Points(taskStarGeometry, starHaloMaterial);
       starScene.add(taskStarHalos);
       solarGeometries.push(taskStarGeometry);
@@ -1320,11 +1330,11 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressK
         const galaxyProgress = Math.log1p(unlockedStarsRef.current) / Math.log1p(MAX_COSMIC_STARS);
         backgroundMaterial.uniforms.uGalaxyReveal.value = zoomOut;
         backgroundMaterial.uniforms.uGalaxyProgress.value = galaxyProgress;
-        const zoomScale = THREE.MathUtils.clamp(
-          Math.tan(THREE.MathUtils.degToRad(starCamera.fov / 2)) / Math.tan(THREE.MathUtils.degToRad(68 / 2)),
-          1,
-          1.55,
-        );
+        const defaultFovTangent = Math.tan(THREE.MathUtils.degToRad(68 / 2));
+        const currentFovTangent = Math.tan(THREE.MathUtils.degToRad(starCamera.fov / 2));
+        const zoomScale = starCamera.fov < 68
+          ? THREE.MathUtils.clamp(defaultFovTangent / currentFovTangent, 1, 1.6)
+          : THREE.MathUtils.clamp(currentFovTangent / defaultFovTangent, 1, 1.55);
         starMaterial.size = (compact ? 11 : 9.5) * zoomScale;
         starMaterial.opacity = THREE.MathUtils.lerp(0.96, 0.82, zoomOut)
           * THREE.MathUtils.lerp(1, 0.78, galaxyProgress);
