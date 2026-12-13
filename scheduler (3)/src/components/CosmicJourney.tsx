@@ -21,7 +21,7 @@ import {
   SkipForward,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { getStarIdAtOffset, getStarName, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
+import { getStarName, getTaskStarPosition, MAX_COSMIC_STARS } from '../lib/cosmicProgress';
 import { getLevelStar, type LevelStar } from '../lib/levelStars';
 import { getLevelStarConstellationShape } from './LevelStarConstellation';
 import { playStarSparkleSound } from '../lib/sounds';
@@ -32,6 +32,7 @@ type CosmicPomodoroMode = 'work' | 'short' | 'long';
 interface CosmicJourneyProps {
   unlockedStars: number;
   unlockedLevelStars: number;
+  starProgressKey: string;
   catLevel: number;
   levelProgress: number;
   language: Language;
@@ -43,13 +44,6 @@ interface CosmicJourneyProps {
   onResetPomodoro: () => void;
   onSwitchPomodoroMode: (mode: CosmicPomodoroMode) => void;
   onClose: () => void;
-}
-
-interface StarChunk {
-  points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
-  startId: number;
-  generation: number;
-  baseColors: Float32Array;
 }
 
 interface HoveredStar {
@@ -409,7 +403,7 @@ const nebulaFragmentShader = `
   }
 `;
 
-export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, levelProgress, language, pomodoroRunning, pomodoroHasStarted, pomodoroSecondsLeft, pomodoroMode, onTogglePomodoro, onResetPomodoro, onSwitchPomodoroMode, onClose }: CosmicJourneyProps) {
+export function CosmicJourney({ unlockedStars, unlockedLevelStars, starProgressKey, catLevel, levelProgress, language, pomodoroRunning, pomodoroHasStarted, pomodoroSecondsLeft, pomodoroMode, onTogglePomodoro, onResetPomodoro, onSwitchPomodoroMode, onClose }: CosmicJourneyProps) {
   const isVietnamese = language === 'vi';
   const labels = isVietnamese
     ? {
@@ -495,7 +489,9 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
 
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
-  const chunksRef = React.useRef<StarChunk[]>([]);
+  const taskStarPointsRef = React.useRef<THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null>(null);
+  const newStarGlowRef = React.useRef<THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null>(null);
+  const newStarGlowStartedAtRef = React.useRef<number | null>(null);
   const cameraRef = React.useRef<THREE.PerspectiveCamera | null>(null);
   const levelStarPointsRef = React.useRef<THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> | null>(null);
   const starSceneRef = React.useRef<THREE.Scene | null>(null);
@@ -525,6 +521,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
   const [orbitReversed, setOrbitReversed] = React.useState(false);
   const [selectedStar, setSelectedStar] = React.useState<HoveredStar | null>(null);
   const [selectedLevelStar, setSelectedLevelStar] = React.useState<LevelStar | null>(null);
+  const [newlyUnlockedStarId, setNewlyUnlockedStarId] = React.useState<number | null>(null);
   const [isTaskStarCollectionOpen, setIsTaskStarCollectionOpen] = React.useState(false);
   const [visibleTaskStarCount, setVisibleTaskStarCount] = React.useState(50);
   const [hoveredStar, setHoveredStar] = React.useState<HoveredStar | null>(null);
@@ -534,6 +531,29 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
   const [ambientAudioError, setAmbientAudioError] = React.useState(false);
   const [pomodoroPanelOpen, setPomodoroPanelOpen] = React.useState(false);
   const ambientEnabledRef = React.useRef(true);
+
+  React.useEffect(() => {
+    const lastSeenStarsKey = `scheduly_cosmic_stars_seen_${starProgressKey}_v1`;
+    let previousStarCount = 0;
+    try {
+      const savedStarCount = Number(window.localStorage.getItem(lastSeenStarsKey));
+      if (Number.isInteger(savedStarCount) && savedStarCount >= 0) {
+        previousStarCount = savedStarCount;
+      }
+    } catch (error) {
+      console.error('Unable to read the last-seen cosmic star count:', error);
+    }
+
+    if (unlockedStars > previousStarCount) {
+      setNewlyUnlockedStarId(Math.min(MAX_COSMIC_STARS, Math.floor(unlockedStars)));
+    }
+
+    try {
+      window.localStorage.setItem(lastSeenStarsKey, String(unlockedStars));
+    } catch (error) {
+      console.error('Unable to save the last-seen cosmic star count:', error);
+    }
+  }, [starProgressKey, unlockedStars]);
 
   const showLevelStar = React.useCallback((star: LevelStar) => {
     if (constellationRevealStartTimerRef.current !== null) {
@@ -766,25 +786,40 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
 
   React.useEffect(() => {
     unlockedStarsRef.current = unlockedStars;
-    chunksRef.current.forEach(({ points, startId, baseColors }) => {
-      const colors = points.geometry.getAttribute('color') as THREE.BufferAttribute;
-      const colorArray = colors.array as Float32Array;
-      const starCount = colorArray.length / 3;
-      for (let index = 0; index < starCount; index++) {
-        const unlocked = getStarIdAtOffset(startId, index) <= unlockedStars;
-        if (unlocked) {
-          colorArray[index * 3] = 1;
-          colorArray[index * 3 + 1] = 0.77;
-          colorArray[index * 3 + 2] = 0.31;
-        } else {
-          colorArray[index * 3] = baseColors[index * 3];
-          colorArray[index * 3 + 1] = baseColors[index * 3 + 1];
-          colorArray[index * 3 + 2] = baseColors[index * 3 + 2];
-        }
-      }
+    const points = taskStarPointsRef.current;
+    if (!points) return;
+
+    const count = Math.min(MAX_COSMIC_STARS, Math.max(0, Math.floor(unlockedStars)));
+    const geometry = points.geometry;
+    const previousCount = geometry.drawRange.count;
+    const positionAttribute = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const colorAttribute = geometry.getAttribute('color') as THREE.BufferAttribute;
+
+    if (count * 3 > positionAttribute.array.length) {
+      const capacity = Math.max(16, 2 ** Math.ceil(Math.log2(count)));
+      const positions = new Float32Array(capacity * 3);
+      const colors = new Float32Array(capacity * 3);
+      positions.set((positionAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count) * 3));
+      colors.set((colorAttribute.array as Float32Array).subarray(0, Math.min(previousCount, count) * 3));
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+
+    const positions = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const colors = geometry.getAttribute('color') as THREE.BufferAttribute;
+    const positionArray = positions.array as Float32Array;
+    const colorArray = colors.array as Float32Array;
+    for (let index = Math.min(previousCount, count); index < count; index++) {
+      const [x, y, z] = getTaskStarPosition(index + 1);
+      positionArray.set([x, y, z], index * 3);
+      colorArray.set([1, 0.77, 0.31], index * 3);
+    }
+    geometry.setDrawRange(0, count);
+    if (count > previousCount) {
+      positions.needsUpdate = true;
       colors.needsUpdate = true;
-    });
-  }, [unlockedStars]);
+    }
+  }, [sceneReady, unlockedStars]);
 
   React.useEffect(() => {
     unlockedLevelStarsRef.current = unlockedLevelStars;
@@ -799,8 +834,20 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         : new THREE.Color('#000000');
       color.toArray(colorArray, (level - 1) * 3);
     }
+    points.geometry.setDrawRange(0, Math.min(100, Math.max(0, Math.floor(unlockedLevelStars))));
     colors.needsUpdate = true;
-  }, [unlockedLevelStars]);
+  }, [sceneReady, unlockedLevelStars]);
+
+  React.useEffect(() => {
+    const points = newStarGlowRef.current;
+    if (!points || newlyUnlockedStarId === null) return;
+    const [x, y, z] = getTaskStarPosition(newlyUnlockedStarId);
+    const position = points.geometry.getAttribute('position') as THREE.BufferAttribute;
+    position.setXYZ(0, x, y, z);
+    position.needsUpdate = true;
+    points.visible = true;
+    newStarGlowStartedAtRef.current = performance.now();
+  }, [newlyUnlockedStarId, sceneReady]);
 
   React.useEffect(() => {
     const canvas = canvasRef.current;
@@ -960,6 +1007,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
       const levelStarGeometry = new THREE.BufferGeometry();
       levelStarGeometry.setAttribute('position', new THREE.BufferAttribute(levelStarPositions, 3));
       levelStarGeometry.setAttribute('color', new THREE.BufferAttribute(levelStarColors, 3));
+      levelStarGeometry.setDrawRange(0, Math.min(100, Math.max(0, Math.floor(unlockedLevelStarsRef.current))));
       const levelStarMaterial = new THREE.PointsMaterial({
         size: 12,
         sizeAttenuation: true,
@@ -976,70 +1024,51 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
       solarGeometries.push(levelStarGeometry);
       solarMaterials.push(levelStarMaterial);
 
-      const chunkCount = compact ? 4 : lowEnd ? 4 : 5;
-      const starsPerChunk = compact ? 5_000 : lowEnd ? 10_000 : 16_000;
+      const taskStarCount = Math.min(MAX_COSMIC_STARS, Math.max(0, Math.floor(unlockedStarsRef.current)));
+      const taskStarPositions = new Float32Array(taskStarCount * 3);
+      const taskStarColors = new Float32Array(taskStarCount * 3);
+      for (let index = 0; index < taskStarCount; index++) {
+        const [x, y, z] = getTaskStarPosition(index + 1);
+        taskStarPositions.set([x, y, z], index * 3);
+        taskStarColors.set([1, 0.77, 0.31], index * 3);
+      }
       const starMaterial = new THREE.PointsMaterial({
-        size: compact ? 1.55 : 1.25,
+        size: compact ? 4.5 : 4,
         sizeAttenuation: true,
         vertexColors: true,
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.92,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      const chunks: StarChunk[] = [];
+      const taskStarGeometry = new THREE.BufferGeometry();
+      taskStarGeometry.setAttribute('position', new THREE.BufferAttribute(taskStarPositions, 3));
+      taskStarGeometry.setAttribute('color', new THREE.BufferAttribute(taskStarColors, 3));
+      taskStarGeometry.setDrawRange(0, taskStarCount);
+      taskStarGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3_300);
+      const taskStarPoints = new THREE.Points(taskStarGeometry, starMaterial);
+      taskStarPointsRef.current = taskStarPoints;
+      starScene.add(taskStarPoints);
+      solarGeometries.push(taskStarGeometry);
+      solarMaterials.push(starMaterial);
 
-      for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
-        const positions = new Float32Array(starsPerChunk * 3);
-        const colors = new Float32Array(starsPerChunk * 3);
-        const generation = chunkIndex;
-        const startId = getStarIdAtOffset(1, generation * starsPerChunk);
-        const random = getRandom(721_483 + chunkIndex * 98_711);
-
-        for (let index = 0; index < starsPerChunk; index++) {
-          const azimuth = random() * Math.PI * 2;
-          const cosineElevation = random() * 2 - 1;
-          const elevation = Math.acos(cosineElevation);
-          const radius = 1800 + random() * 1500;
-          const horizontalRadius = Math.sin(elevation) * radius;
-          positions[index * 3] = Math.cos(azimuth) * horizontalRadius;
-          positions[index * 3 + 1] = cosineElevation * radius;
-          positions[index * 3 + 2] = Math.sin(azimuth) * horizontalRadius;
-          const temperature = random();
-          const brightness = 0.72 + random() * 0.28;
-          if (temperature < 0.13) {
-            colors[index * 3] = brightness;
-            colors[index * 3 + 1] = brightness * 0.78;
-            colors[index * 3 + 2] = brightness * 0.58;
-          } else if (temperature < 0.42) {
-            colors[index * 3] = brightness * 0.62;
-            colors[index * 3 + 1] = brightness * 0.82;
-            colors[index * 3 + 2] = brightness;
-          } else {
-            colors[index * 3] = brightness * 0.88;
-            colors[index * 3 + 1] = brightness * 0.94;
-            colors[index * 3 + 2] = brightness;
-          }
-        }
-
-        const baseColors = colors.slice();
-        for (let index = 0; index < starsPerChunk; index++) {
-          if (getStarIdAtOffset(startId, index) <= unlockedStarsRef.current) {
-            colors[index * 3] = 1;
-            colors[index * 3 + 1] = 0.77;
-            colors[index * 3 + 2] = 0.31;
-          }
-        }
-
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        const points = new THREE.Points(geometry, starMaterial);
-        points.userData.starStartId = startId;
-        starScene.add(points);
-        chunks.push({ points, startId, generation, baseColors });
-      }
-      chunksRef.current = chunks;
+      const newStarGlowGeometry = new THREE.BufferGeometry();
+      newStarGlowGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
+      const newStarGlowMaterial = new THREE.PointsMaterial({
+        color: '#ffe9a8',
+        size: 18,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const newStarGlow = new THREE.Points(newStarGlowGeometry, newStarGlowMaterial);
+      newStarGlow.visible = false;
+      newStarGlowRef.current = newStarGlow;
+      starScene.add(newStarGlow);
+      solarGeometries.push(newStarGlowGeometry);
+      solarMaterials.push(newStarGlowMaterial);
 
       const resize = () => {
         const width = Math.max(1, viewport.clientWidth);
@@ -1062,7 +1091,7 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         pointerRef.current.y = ndcY;
         raycaster.setFromCamera({ x: ndcX, y: ndcY }, starCamera);
         const hit = raycaster
-          .intersectObjects([...chunks.map(({ points }) => points), levelStarPoints], false)
+          .intersectObjects([taskStarPoints, levelStarPoints], false)
           .find((intersection) => intersection.object !== levelStarPoints
             || (intersection.index !== undefined && intersection.index + 1 <= unlockedLevelStarsRef.current));
         if (!hit || hit.index === undefined) {
@@ -1083,12 +1112,11 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         }
 
         hoveredLevelStarRef.current = null;
-        const startId = Number(hit.object.userData.starStartId);
-        const id = getStarIdAtOffset(startId, hit.index);
+        const id = hit.index + 1;
         const nextStar = {
           id,
           name: getStarName(id),
-          unlocked: id <= unlockedStarsRef.current,
+          unlocked: true,
           x: event.clientX,
           y: event.clientY,
         };
@@ -1253,11 +1281,18 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         });
         updateBodyLabel(sunLabelRef.current, sun);
 
-        chunks.forEach(({ points }) => {
-          points.position.x = starCamera.position.x;
-          points.position.y = starCamera.position.y;
-          points.position.z = starCamera.position.z;
-        });
+        const newStarGlow = newStarGlowRef.current;
+        const glowStartedAt = newStarGlowStartedAtRef.current;
+        if (newStarGlow && glowStartedAt !== null) {
+          const revealSeconds = (frameTime - glowStartedAt) / 1000;
+          if (revealSeconds >= 2.8) {
+            newStarGlow.visible = false;
+            newStarGlowStartedAtRef.current = null;
+          } else {
+            newStarGlow.material.opacity = Math.sin(Math.PI * revealSeconds / 2.8) * 0.85;
+            newStarGlow.material.size = 18 + Math.sin(revealSeconds * 9) * 5;
+          }
+        }
 
         const constellation = levelStarConstellationRef.current;
         if (constellation?.visible) {
@@ -1300,8 +1335,6 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
         canvas.removeEventListener('wheel', onWheel);
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
-        chunks.forEach(({ points }) => points.geometry.dispose());
-        starMaterial.dispose();
         solarGeometries.forEach((geometry) => geometry.dispose());
         solarMaterials.forEach((material) => material.dispose());
         solarTextures.forEach((texture) => texture.dispose());
@@ -1318,7 +1351,8 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
           });
         }
         renderer.dispose();
-        chunksRef.current = [];
+        taskStarPointsRef.current = null;
+        newStarGlowRef.current = null;
         levelStarPointsRef.current = null;
         levelStarConstellationRef.current = null;
         starSceneRef.current = null;
@@ -1332,6 +1366,8 @@ export function CosmicJourney({ unlockedStars, unlockedLevelStars, catLevel, lev
       solarTextures.forEach((texture) => texture.dispose());
       backgroundQuad.geometry.dispose();
       backgroundMaterial.dispose();
+      taskStarPointsRef.current = null;
+      newStarGlowRef.current = null;
       levelStarPointsRef.current = null;
       starSceneRef.current = null;
     }

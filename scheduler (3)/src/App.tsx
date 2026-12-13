@@ -5605,7 +5605,8 @@ function PlannerApp() {
         <React.Suspense fallback={<div className="fixed inset-0 z-[200] grid place-items-center bg-[#030615] text-sm text-cyan-100">{settingsState.language === 'vi' ? 'Đang mở vũ trụ...' : 'Opening universe...'}</div>}>
           <LazyCosmicJourney
             unlockedStars={cosmicStarCount}
-            unlockedLevelStars={catLevel}
+            unlockedLevelStars={cosmicStarCount > 0 ? catLevel : 0}
+            starProgressKey={activeUid ?? 'local'}
             catLevel={catLevel}
             levelProgress={catLevelProgress}
             language={settingsState.language}

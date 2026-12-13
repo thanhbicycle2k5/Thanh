@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { countUnlockedStars, getCatLevel, getCatLevelProgress, getCatLevelProgressDetails, getStarIdAtOffset, getStarName } from './cosmicProgress';
+import { countUnlockedStars, getCatLevel, getCatLevelProgress, getCatLevelProgressDetails, getStarIdAtOffset, getStarName, getTaskStarPosition } from './cosmicProgress';
 import type { Plan } from '../types';
 
 const plan = (id: string, color: Plan['color'], overrides: Partial<Plan> = {}): Plan => ({
@@ -58,6 +58,16 @@ test('star IDs wrap across the catalog boundary without leaving the valid range'
   assert.equal(getStarIdAtOffset(999_998, 1), 999_999);
   assert.equal(getStarIdAtOffset(999_998, 2), 1);
   assert.equal(getStarIdAtOffset(1, -1), 999_999);
+});
+
+test('task star positions are deterministic and form a bounded spiral galaxy', () => {
+  const firstPosition = getTaskStarPosition(1);
+  assert.deepEqual(getTaskStarPosition(1), firstPosition);
+  assert.notDeepEqual(getTaskStarPosition(2), firstPosition);
+  assert.ok(firstPosition.every(Number.isFinite));
+  assert.ok(Math.hypot(...firstPosition) > 800);
+  assert.ok(Math.hypot(...getTaskStarPosition(999_999)) < 3_300);
+  assert.throws(() => getTaskStarPosition(0), RangeError);
 });
 
 test('each completed task unlocks one star, while duplicate and deleted plans do not count', () => {
