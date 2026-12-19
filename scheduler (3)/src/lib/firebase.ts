@@ -16,8 +16,10 @@ import {
   doc,
   setDoc,
   getDoc,
+  getDocFromServer,
   collection,
   getDocs,
+  getDocsFromServer,
   deleteDoc,
   writeBatch,
   onSnapshot,
@@ -146,6 +148,24 @@ interface FirestoreErrorInfo {
   }
 }
 
+const getDocsFromServerOrCache = async (queryRef: Parameters<typeof getDocs>[0]) => {
+  try {
+    return await getDocsFromServer(queryRef);
+  } catch (error) {
+    if (typeof navigator !== 'undefined' && navigator.onLine) throw error;
+    return getDocs(queryRef);
+  }
+};
+
+const getDocFromServerOrCache = async (docRef: Parameters<typeof getDoc>[0]) => {
+  try {
+    return await getDocFromServer(docRef);
+  } catch (error) {
+    if (typeof navigator !== 'undefined' && navigator.onLine) throw error;
+    return getDoc(docRef);
+  }
+};
+
 function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -173,7 +193,7 @@ export const cloudStorage = {
     const path = `users/${uid}/plans`;
     try {
       const plansCol = collection(db, "users", uid, "plans");
-      const snapshot = await getDocs(plansCol);
+      const snapshot = await getDocsFromServerOrCache(plansCol);
       return snapshot.docs.map((d) => d.data() as Plan);
     } catch (e) {
       return handleFirestoreError(e, OperationType.GET, path);
@@ -259,7 +279,7 @@ export const cloudStorage = {
     const path = `users/${uid}/meta/weekMetas`;
     try {
       const ref = doc(db, "users", uid, "meta", "weekMetas");
-      const snap = await getDoc(ref);
+      const snap = await getDocFromServerOrCache(ref);
       return snap.exists() ? snap.data() : {};
     } catch (e) {
       return handleFirestoreError(e, OperationType.GET, path);
@@ -284,7 +304,7 @@ export const cloudStorage = {
     const path = `users/${uid}/meta/settings`;
     try {
       const ref = doc(db, "users", uid, "meta", "settings");
-      const snap = await getDoc(ref);
+      const snap = await getDocFromServerOrCache(ref);
       return snap.exists() ? (snap.data() as Partial<AppSettings>) : {};
     } catch (e) {
       return handleFirestoreError(e, OperationType.GET, path);
@@ -353,7 +373,9 @@ export const subscribePlans = (
   const plansCol = collection(db, "users", uid, "plans");
   return onSnapshot(
     plansCol,
+    { includeMetadataChanges: true },
     (snapshot) => {
+      if (snapshot.metadata.fromCache) return;
       const plans = snapshot.docs.map((d) => d.data() as Plan);
       callback(plans);
     },
@@ -372,7 +394,9 @@ export const subscribeSettings = (
   const settingsRef = doc(db, "users", uid, "meta", "settings");
   return onSnapshot(
     settingsRef,
+    { includeMetadataChanges: true },
     (snapshot) => {
+      if (snapshot.metadata.fromCache) return;
       callback(snapshot.exists() ? (snapshot.data() as Partial<AppSettings>) : {});
     },
     (error) => {
@@ -414,7 +438,11 @@ export const subscribeWeekMetas = (
   const metasRef = doc(db, "users", uid, "meta", "weekMetas");
   return onSnapshot(
     metasRef,
-    (snapshot) => callback(snapshot.exists() ? snapshot.data() : {}),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (snapshot.metadata.fromCache) return;
+      callback(snapshot.exists() ? snapshot.data() : {});
+    },
     (error) => {
       const normalizedError = error instanceof Error ? error : new Error(String(error));
       onError?.(normalizedError);
