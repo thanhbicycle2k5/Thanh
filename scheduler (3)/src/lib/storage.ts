@@ -165,6 +165,14 @@ export const getSettingsTimestamp = (settings?: Partial<AppSettings> | null): nu
   return Number.isNaN(ts) ? 0 : ts;
 };
 
+const mergeStreakSettings = (...settingsList: Array<Partial<AppSettings>>): Partial<AppSettings> => {
+  const normalized = settingsList.map(normalizeSettings);
+  return {
+    streakBest: Math.max(...normalized.map((settings) => settings.streakBest)),
+    streakDays: [...new Set(normalized.flatMap((settings) => settings.streakDays))].sort(),
+  };
+};
+
 const countNonDefaultSettings = (settings: Partial<AppSettings>): number => {
   const normalized = normalizeSettings(settings);
   return Object.entries(defaultSettings).reduce((count, [key, value]) => {
@@ -199,7 +207,14 @@ export const mergeSettingsForSync = (localSettings?: Partial<AppSettings> | null
   }
 
   const winner = localTs > remoteTs ? local : remote;
-  return normalizeSettings({ ...defaultSettings, ...local, ...remote, ...winner, updatedAt: winner.updatedAt ?? new Date().toISOString() });
+  return normalizeSettings({
+    ...defaultSettings,
+    ...local,
+    ...remote,
+    ...winner,
+    ...mergeStreakSettings(local, remote),
+    updatedAt: winner.updatedAt ?? new Date().toISOString(),
+  });
 };
 
 export const mergeSettingsChanges = (
@@ -222,6 +237,7 @@ export const mergeSettingsChanges = (
   return normalizeSettings({
     ...normalizeSettings(latestSettings),
     ...changes,
+    ...mergeStreakSettings(latestSettings, updatedSettings),
     updatedAt: updated.updatedAt ?? normalizeSettings(latestSettings).updatedAt,
   });
 };

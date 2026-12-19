@@ -97,6 +97,29 @@ test('local settings win when they are newer than cloud settings', () => {
   assert.equal(merged.updatedAt, local.updatedAt);
 });
 
+test('streak history merges across devices even when another setting is newer', () => {
+  const local = {
+    ...defaultSettings,
+    language: 'vi' as const,
+    streakBest: 3,
+    streakDays: ['2026-12-17', '2026-12-18'],
+    updatedAt: '2026-12-19T10:00:00.000Z',
+  };
+  const remote = {
+    ...defaultSettings,
+    language: 'en' as const,
+    streakBest: 8,
+    streakDays: ['2026-12-15', '2026-12-16', '2026-12-17'],
+    updatedAt: '2026-12-19T09:00:00.000Z',
+  };
+
+  const merged = mergeSettingsForSync(local, remote);
+
+  assert.equal(merged.language, 'vi');
+  assert.equal(merged.streakBest, 8);
+  assert.deepEqual(merged.streakDays, ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']);
+});
+
 test('cloud settings win timestamp ties so merged values reach every device', () => {
   const timestamp = '2024-01-03T00:00:00.000Z';
   const local = { ...defaultSettings, theme: 'light' as const, updatedAt: timestamp };
@@ -127,6 +150,32 @@ test('settings edits preserve newer values for fields unchanged on this device',
 
   assert.equal(merged.theme, 'dark');
   assert.equal(merged.language, 'vi');
+});
+
+test('transaction settings edits merge streak history from the latest cloud value', () => {
+  const base = {
+    ...defaultSettings,
+    streakBest: 2,
+    streakDays: ['2026-12-17'],
+    updatedAt: '2026-12-19T10:00:00.000Z',
+  };
+  const edited = {
+    ...base,
+    streakBest: 4,
+    streakDays: ['2026-12-17', '2026-12-18'],
+    updatedAt: '2026-12-19T11:00:00.000Z',
+  };
+  const latestCloud = {
+    ...base,
+    streakBest: 7,
+    streakDays: ['2026-12-15', '2026-12-16', '2026-12-17'],
+    updatedAt: '2026-12-19T10:30:00.000Z',
+  };
+
+  const merged = mergeSettingsChanges(base, edited, latestCloud);
+
+  assert.equal(merged.streakBest, 7);
+  assert.deepEqual(merged.streakDays, ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']);
 });
 
 test('default local settings do not override real user settings without timestamps', () => {

@@ -342,10 +342,14 @@ export const cloudStorage = {
         });
         if (settings.updatedAt !== undefined) patch.updatedAt = settings.updatedAt;
 
+        const mergedSettings = mergeSettingsChanges(baseSettings, settings, latestSettings);
+        patch.streakBest = mergedSettings.streakBest;
+        patch.streakDays = mergedSettings.streakDays;
+
         transaction.set(ref, patch, { merge: true });
         return {
           ...latestSettings,
-          ...mergeSettingsChanges(baseSettings, settings, latestSettings),
+          ...mergedSettings,
         };
       });
     } catch (e) {
