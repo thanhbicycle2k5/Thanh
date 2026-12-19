@@ -159,6 +159,19 @@ export const mergePlans = (localPlans: Plan[], remotePlans: Plan[]): Plan[] => {
       }
     }
 
+    const completedPlan = current.color === 'green'
+      ? current
+      : plan.color === 'green'
+        ? plan
+        : undefined;
+    if (completedPlan) {
+      winner = {
+        ...winner,
+        color: 'green',
+        isSkipped: false,
+      };
+    }
+
     merged.set(plan.id, normalizePlanForStorage(winner));
   });
 
@@ -245,6 +258,16 @@ export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: 
       Object.assign(merged, { [field]: value });
     }
   });
+
+  const completedPlan = updatedPlan.color === 'green'
+    ? updatedPlan
+    : latestPlan.color === 'green'
+      ? latestPlan
+      : undefined;
+  if (completedPlan) {
+    merged.color = 'green';
+    merged.isSkipped = false;
+  }
 
   return {
     ...merged,

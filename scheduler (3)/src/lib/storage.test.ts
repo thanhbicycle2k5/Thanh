@@ -193,6 +193,44 @@ test('mobile completion merges with a newer desktop move', () => {
   assert.equal(reconciled[0].cosmicStarAwardedAt, '2026-12-11T11:30:00.000Z');
 });
 
+test('completed status stays green while another task edit is merged', () => {
+  const completedPlan: Plan = {
+    id: 'completed-on-phone',
+    title: 'Completed task',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'green',
+    isSkipped: false,
+    updatedAt: '2026-10-20T10:00:00.000Z',
+    version: 2,
+  };
+  const staleIncompletePlan: Plan = {
+    ...completedPlan,
+    color: 'gray',
+    isSkipped: false,
+    updatedAt: '2026-10-20T12:00:00.000Z',
+    version: 3,
+  };
+  const editedOtherTask: Plan = {
+    id: 'edited-on-desktop',
+    title: 'Edited other task',
+    date: '2026-10-20',
+    startHour: 11,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    version: 2,
+  };
+
+  const merged = mergePlans([completedPlan, editedOtherTask], [staleIncompletePlan]);
+  const mergedCompletedPlan = merged.find((plan) => plan.id === completedPlan.id);
+
+  assert.equal(mergedCompletedPlan?.color, 'green');
+  assert.equal(mergedCompletedPlan?.isSkipped, false);
+  assert.equal(merged.some((plan) => plan.id === editedOtherTask.id), true);
+});
+
 test('same task id keeps the newest version across desktop and mobile', () => {
   const mobilePlan = {
     id: 'task-36-beach',
@@ -506,7 +544,7 @@ test('task status updates sync without overwriting newer task details', () => {
   assert.equal(merged.notes, 'Newer notes');
 });
 
-test('a stale queued status update does not overwrite a newer cloud completion', () => {
+test('completed task status stays green when another device sends a stale or newer incomplete status', () => {
   const base: Plan = {
     id: 'stale-queued-status',
     title: 'Task title',
@@ -526,6 +564,7 @@ test('a stale queued status update does not overwrite a newer cloud completion',
   const cloudCompletion: Plan = {
     ...base,
     color: 'green',
+    isSkipped: false,
     updatedAt: '2026-10-20T12:00:00.000Z',
     version: 3,
   };
@@ -533,6 +572,7 @@ test('a stale queued status update does not overwrite a newer cloud completion',
   const merged = mergePlanChanges(base, queuedUpdate, cloudCompletion);
 
   assert.equal(merged.color, 'green');
+  assert.equal(merged.isSkipped, false);
   assert.equal(merged.updatedAt, cloudCompletion.updatedAt);
 
   const newerQueuedUpdate = {
@@ -541,7 +581,8 @@ test('a stale queued status update does not overwrite a newer cloud completion',
   };
   const mergedNewerUpdate = mergePlanChanges(base, newerQueuedUpdate, cloudCompletion);
 
-  assert.equal(mergedNewerUpdate.color, 'gray');
+  assert.equal(mergedNewerUpdate.color, 'green');
+  assert.equal(mergedNewerUpdate.isSkipped, false);
   assert.equal(mergedNewerUpdate.updatedAt, newerQueuedUpdate.updatedAt);
 });
 
