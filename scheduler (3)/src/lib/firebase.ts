@@ -225,7 +225,7 @@ export const cloudStorage = {
 
   savePlans: async (uid: string, plans: Plan[]): Promise<void> => {
     const plansCol = collection(db, "users", uid, "plans");
-    const existingSnapshot = await getDocs(plansCol);
+    const existingSnapshot = await getDocsFromServer(plansCol);
     const existingIds = new Set(existingSnapshot.docs.map((doc) => doc.id));
     const newIds = new Set(plans.map((plan) => plan.id));
 
@@ -266,7 +266,7 @@ export const cloudStorage = {
     const path = `users/${uid}/plans`;
     try {
       const plansCol = collection(db, "users", uid, "plans");
-      const snapshot = await getDocs(plansCol);
+      const snapshot = await getDocsFromServer(plansCol);
       const batch = writeBatch(db);
       snapshot.docs.forEach((d) => batch.delete(d.ref));
       await batch.commit();
