@@ -1958,23 +1958,15 @@ function PlannerApp() {
 
         if (firebaseUser) {
            const mergedPlans = mergePlans(localPlansForUid, anonymousPlans);
-           const localPlansById = new Map(localPlansForUid.map((plan) => [plan.id, plan]));
-           const plansToQueue: Array<{ type: 'create' | 'update'; plan: Plan; basePlan?: Plan }> = [];
-           mergedPlans.forEach((plan) => {
-             const localPlan = localPlansById.get(plan.id);
-             if (!localPlan) {
-               plansToQueue.push({ type: 'create', plan });
-               return;
-             }
-             if (localPlan.updatedAt !== plan.updatedAt || localPlan.version !== plan.version) {
-               plansToQueue.push({ type: 'update', plan, basePlan: localPlan });
-             }
-           });
-           if (plansToQueue.length > 0) {
-             storage.savePlans(mergedPlans, firebaseUser.uid, false);
-             plansToQueue.forEach(({ type, plan, basePlan }) => {
-               enqueueSyncOperation(firebaseUser.uid, type, plan, undefined, basePlan);
+           const accountPlansChanged = mergedPlans.length !== localPlansForUid.length
+             || mergedPlans.some((plan) => {
+               const accountPlan = localPlansForUid.find((candidate) => candidate.id === plan.id);
+               return !accountPlan
+                 || accountPlan.updatedAt !== plan.updatedAt
+                 || accountPlan.version !== plan.version;
              });
+           if (accountPlansChanged) {
+             storage.savePlans(mergedPlans, firebaseUser.uid, false);
              storage.setPendingSync(firebaseUser.uid, 'plans', true);
            }
 
