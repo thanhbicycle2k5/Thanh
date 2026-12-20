@@ -20,6 +20,7 @@ export interface Plan {
   applyUntil?: string; // ISO date string: apply until this date (inclusive)
   recurrenceGroupId?: string;
   updatedAt?: string;
+  serverUpdatedAt?: string;
   createdAt?: string;
   deviceId?: string;
   syncStatus?: 'pending' | 'synced';

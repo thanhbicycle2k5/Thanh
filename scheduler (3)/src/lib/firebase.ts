@@ -31,11 +31,19 @@ import {
   limit,
   runTransaction,
   deleteField,
+  serverTimestamp,
 } from "firebase/firestore";
 import { Plan, AppSettings } from "../types";
 import { mergePlanChanges, mergePlans } from "./sync";
 import { mergeSettingsChanges, normalizeSettings } from "./storage";
 import { LeaderboardEntry, LeaderboardPeriod } from "./leaderboard";
+const normalizeServerUpdatedAt = (plan: Plan): Plan => {
+  const rawServerUpdatedAt = (plan as Plan & { serverUpdatedAt?: unknown }).serverUpdatedAt;
+  const timestamp = rawServerUpdatedAt as unknown as Timestamp;
+  if (!rawServerUpdatedAt || !(timestamp instanceof Timestamp)) return plan;
+  return { ...plan, serverUpdatedAt: timestamp.toDate().toISOString() };
+};
+
 const firebaseConfig = {
   apiKey: "AIzaSyAI2wBxUR9V5OHr1fVNHJbNv0ReUqxjOww",
   authDomain: "wadebicycle.firebaseapp.com",
@@ -194,7 +202,7 @@ export const cloudStorage = {
     try {
       const plansCol = collection(db, "users", uid, "plans");
       const snapshot = await getDocsFromServerOrCache(plansCol);
-      return snapshot.docs.map((d) => d.data() as Plan);
+      return snapshot.docs.map((d) => normalizeServerUpdatedAt(d.data() as Plan));
     } catch (e) {
       return handleFirestoreError(e, OperationType.GET, path);
     }
@@ -206,7 +214,9 @@ export const cloudStorage = {
     try {
       return await runTransaction(db, async (transaction) => {
         const snapshot = await transaction.get(planRef);
-        const latestPlan = snapshot.exists() ? snapshot.data() as Plan : undefined;
+        const latestPlan = snapshot.exists()
+          ? normalizeServerUpdatedAt(snapshot.data() as Plan)
+          : undefined;
         const mergedPlan = latestPlan
           ? basePlan
             ? mergePlanChanges(basePlan, plan, latestPlan)
@@ -215,9 +225,14 @@ export const cloudStorage = {
         const cleanPlan = Object.fromEntries(
           Object.entries(mergedPlan).filter(([, value]) => value !== undefined)
         );
-        transaction.set(planRef, cleanPlan);
+        transaction.set(planRef, {
+          ...cleanPlan,
+          serverUpdatedAt: serverTimestamp(),
+        });
         return mergedPlan;
       });
+      const savedSnapshot = await getDocFromServer(planRef);
+      return normalizeServerUpdatedAt(savedSnapshot.data() as Plan);
     } catch (e: any) {
       return handleFirestoreError(e, OperationType.WRITE, path);
     }
@@ -236,7 +251,10 @@ export const cloudStorage = {
       Object.keys(cleaned).forEach((k) => {
         if (cleaned[k] === undefined) delete cleaned[k];
       });
-      batch.set(planRef, cleaned);
+      batch.set(planRef, {
+        ...cleaned,
+        serverUpdatedAt: serverTimestamp(),
+      });
     });
 
     existingSnapshot.docs.forEach((docSnapshot) => {
@@ -381,7 +399,7 @@ export const subscribePlans = (
     { includeMetadataChanges: true },
     (snapshot) => {
       if (snapshot.metadata.fromCache) return;
-      const plans = snapshot.docs.map((d) => d.data() as Plan);
+      const plans = snapshot.docs.map((d) => normalizeServerUpdatedAt(d.data() as Plan));
       callback(plans);
     },
     (error) => {
@@ -395,7 +413,7 @@ export const subscribePlans = (
     refreshInFlight = true;
     try {
       const snapshot = await getDocsFromServer(plansCol);
-      callback(snapshot.docs.map((d) => d.data() as Plan));
+      callback(snapshot.docs.map((d) => normalizeServerUpdatedAt(d.data() as Plan)));
     } catch (error) {
       const normalizedError = error instanceof Error ? error : new Error(String(error));
       onError?.(normalizedError);

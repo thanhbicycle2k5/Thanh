@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
-import { flushSyncQueue, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
+import { flushSyncQueue, markPlanForSync, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
 import { Plan } from '../types';
 
 test('phone and desktop preserve moved/completed task fields', () => {
@@ -240,6 +240,80 @@ test('mobile completion merges with a newer desktop move', () => {
   assert.equal(reconciled[0].startHour, 15);
   assert.equal(reconciled[0].color, 'green');
   assert.equal(reconciled[0].cosmicStarAwardedAt, '2026-12-11T11:30:00.000Z');
+});
+
+test('server timestamp wins over a device clock that is ahead', () => {
+  const stalePhonePlan: Plan = {
+    id: 'clock-skew-task',
+    title: 'Phone version',
+    date: '2026-12-20',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-12-20T15:00:00.000Z',
+    serverUpdatedAt: '2026-12-20T10:00:00.000Z',
+  };
+  const latestDesktopPlan: Plan = {
+    ...stalePhonePlan,
+    title: 'Desktop version',
+    color: 'green',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+    serverUpdatedAt: '2026-12-20T11:00:00.000Z',
+  };
+
+  const merged = mergePlans([stalePhonePlan], [latestDesktopPlan]);
+
+  assert.equal(merged[0].title, 'Desktop version');
+  assert.equal(merged[0].color, 'green');
+});
+
+test('local edits clear the previous server timestamp', () => {
+  const cloudPlan: Plan = {
+    id: 'local-edit-task',
+    title: 'Cloud task',
+    date: '2026-12-20',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    serverUpdatedAt: '2026-12-20T10:00:00.000Z',
+  };
+
+  const edited = markPlanForSync({ ...cloudPlan, title: 'Edited task' });
+
+  assert.equal(edited.serverUpdatedAt, undefined);
+  assert.equal(edited.title, 'Edited task');
+});
+
+test('local edit wins even when its device clock is behind server time', () => {
+  const base: Plan = {
+    id: 'clock-behind-edit',
+    title: 'Base task',
+    date: '2026-12-20',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    serverUpdatedAt: '2026-12-20T10:00:00.000Z',
+  };
+  const localEdit: Plan = {
+    ...base,
+    title: 'Local edit',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+    serverUpdatedAt: undefined,
+    syncStatus: 'pending',
+  };
+  const latestCloud: Plan = {
+    ...base,
+    title: 'Cloud edit',
+    updatedAt: '2026-12-20T10:30:00.000Z',
+    serverUpdatedAt: '2026-12-20T11:00:00.000Z',
+  };
+
+  const merged = mergePlanChanges(base, localEdit, latestCloud);
+
+  assert.equal(merged.title, 'Local edit');
+  assert.equal(merged.serverUpdatedAt, undefined);
 });
 
 test('completed status stays green while another task edit is merged', () => {
