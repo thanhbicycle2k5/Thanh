@@ -212,7 +212,7 @@ export const cloudStorage = {
     const path = `users/${uid}/plans/${plan.id}`;
     const planRef = doc(db, "users", uid, "plans", plan.id);
     try {
-      return await runTransaction(db, async (transaction) => {
+      await runTransaction(db, async (transaction) => {
         const snapshot = await transaction.get(planRef);
         const latestPlan = snapshot.exists()
           ? normalizeServerUpdatedAt(snapshot.data() as Plan)
@@ -229,7 +229,6 @@ export const cloudStorage = {
           ...cleanPlan,
           serverUpdatedAt: serverTimestamp(),
         });
-        return mergedPlan;
       });
       const savedSnapshot = await getDocFromServer(planRef);
       return normalizeServerUpdatedAt(savedSnapshot.data() as Plan);
