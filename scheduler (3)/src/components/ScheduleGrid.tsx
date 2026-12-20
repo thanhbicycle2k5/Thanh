@@ -37,7 +37,7 @@ import { getColorForClickCount } from '../lib/taskColor';
 import { createAppliedOccurrencePlan, getAppliedOccurrenceDateKeys } from '../lib/taskRecurrence';
 import { getTaskClipboardText, parsePlainTask, type CopiedTask } from '../lib/taskClipboard';
 import type { SharedScheduleLink } from '../lib/firebase';
-import { getLocalDateKey } from '../lib/streak';
+import { getLocalDateKey, getPlanLocalDateKey } from '../lib/streak';
 
 const WEEK_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 export type WeekDay = (typeof WEEK_DAYS)[number];
@@ -655,7 +655,8 @@ function ScheduleGridComponent({
   const occupiedHoursMap = React.useMemo(() => {
     const map = new Map<string, boolean>();
     visiblePlans.forEach((plan) => {
-      const dayKey = format(new Date(plan.date), 'yyyy-MM-dd');
+      const dayKey = getPlanLocalDateKey(plan.date);
+      if (!dayKey) return;
       for (let hour = plan.startHour + 1; hour < plan.startHour + plan.duration; hour += 1) {
         map.set(`${dayKey}#${hour}`, true);
       }
@@ -1250,8 +1251,8 @@ function ScheduleGridComponent({
   const planMap = React.useMemo(() => {
     const map = new Map<string, Plan>();
     visiblePlans.forEach((plan) => {
-      const dayKey = format(new Date(plan.date), 'yyyy-MM-dd');
-      map.set(`${dayKey}#${plan.startHour}`, plan);
+      const dayKey = getPlanLocalDateKey(plan.date);
+      if (dayKey) map.set(`${dayKey}#${plan.startHour}`, plan);
     });
     return map;
   }, [visiblePlans]);

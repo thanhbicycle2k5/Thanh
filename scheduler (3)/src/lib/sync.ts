@@ -33,14 +33,24 @@ export const getDeviceId = (): string => {
 export const normalizePlanForStorage = (plan: Partial<Plan>): Plan => {
   const now = new Date().toISOString();
   const safeDate = plan.date || now;
+  const rawStartHour = typeof plan.startHour === 'number' && Number.isFinite(plan.startHour)
+    ? plan.startHour
+    : 0;
+  const startHour = Math.min(23, Math.max(0, Math.trunc(rawStartHour)));
+  const rawStartMinute = typeof plan.startMinute === 'number' && Number.isFinite(plan.startMinute)
+    ? plan.startMinute
+    : 0;
+  const rawDuration = typeof plan.duration === 'number' && Number.isFinite(plan.duration)
+    ? plan.duration
+    : 1;
   const next: Plan = {
     ...plan,
     id: plan.id || `plan-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     title: plan.title || '',
     date: safeDate,
-    startHour: typeof plan.startHour === 'number' ? plan.startHour : 0,
-    startMinute: typeof plan.startMinute === 'number' ? plan.startMinute : 0,
-    duration: typeof plan.duration === 'number' ? plan.duration : 1,
+    startHour,
+    startMinute: Math.min(55, Math.max(0, Math.round(rawStartMinute / 5) * 5)),
+    duration: Math.min(12, Math.max(1, Math.round(rawDuration))),
     color: plan.color || 'yellow',
     notes: plan.notes || undefined,
     isSkipped: typeof plan.isSkipped === 'boolean' ? plan.isSkipped : undefined,

@@ -6,6 +6,22 @@ import { flushSyncQueue, markPlanForSync, mergePlanChanges, mergePlans, reconcil
 import { calculateStreak, getCompletedDayKeys } from './streak';
 import { Plan } from '../types';
 
+test('invalid grid fields are normalized before rendering', () => {
+  const normalized = normalizePlanForStorage({
+    id: 'invalid-grid-fields',
+    title: 'Task',
+    date: '2026-12-20',
+    startHour: 24,
+    startMinute: 75,
+    duration: 99,
+    color: 'yellow',
+  });
+
+  assert.equal(normalized.startHour, 23);
+  assert.equal(normalized.startMinute, 55);
+  assert.equal(normalized.duration, 12);
+});
+
 test('phone and desktop preserve moved/completed task fields', () => {
   const normalized = normalizePlanForStorage({
     id: 'cross-device-task',
