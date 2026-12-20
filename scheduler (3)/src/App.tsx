@@ -753,7 +753,9 @@ function PlannerApp() {
 
       if (remaining <= 0) {
         playNotificationSound(settingsState.notificationSound);
-        toast.success(t(pomodoroMode === 'work' ? 'workCompleted' : 'breakOver'));
+        if (settingsRef.current.catEnabled === false) {
+          toast.success(t(pomodoroMode === 'work' ? 'workCompleted' : 'breakOver'));
+        }
 
         if (pomodoroMode === 'work') {
           setCatMoodOverride('celebrating');
@@ -2612,9 +2614,10 @@ function PlannerApp() {
     if (settingsState.catEnabled !== false) {
       playMeow();
       showSpeechBubbleText('remind', taskName, notificationId);
+      return;
     }
-    void playNotificationSound(settingsState.notificationSound);
 
+    void playNotificationSound(settingsState.notificationSound);
     try {
       await showNowNotification(buildNotificationTitle(), buildNotificationBody(taskName), notificationId);
     } catch (error) {
@@ -3168,7 +3171,7 @@ function PlannerApp() {
       void cancelScheduledNotificationById(makeNotificationId({ ...oldPlan, ...p }));
       void playNotificationSound(settingsRef.current.notificationSound);
 
-      if (!options?.suppressCompletionToast) {
+      if (!options?.suppressCompletionToast && settingsRef.current.catEnabled === false) {
         const displayName = settingsRef.current.displayName.trim() || 'bạn';
         const motivators = [t('motivate1', { name: displayName }), t('motivate2', { name: displayName }), t('motivate3', { name: displayName }), t('motivate4', { name: displayName }), t('motivate5', { name: displayName })];
         const message = motivators[Math.floor(Math.random() * motivators.length)];
