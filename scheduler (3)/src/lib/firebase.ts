@@ -375,7 +375,8 @@ export const subscribePlans = (
 ): (() => void) => {
   const path = `users/${uid}/plans`;
   const plansCol = collection(db, "users", uid, "plans");
-  return onSnapshot(
+  let refreshInFlight = false;
+  const unsubscribe = onSnapshot(
     plansCol,
     { includeMetadataChanges: true },
     (snapshot) => {
@@ -388,6 +389,28 @@ export const subscribePlans = (
       onError?.(normalizedError);
     }
   );
+
+  const refreshPlans = async () => {
+    if (refreshInFlight) return;
+    refreshInFlight = true;
+    try {
+      const snapshot = await getDocsFromServer(plansCol);
+      callback(snapshot.docs.map((d) => d.data() as Plan));
+    } catch (error) {
+      const normalizedError = error instanceof Error ? error : new Error(String(error));
+      onError?.(normalizedError);
+    } finally {
+      refreshInFlight = false;
+    }
+  };
+
+  void refreshPlans();
+  const refreshTimer = window.setInterval(refreshPlans, 30_000);
+
+  return () => {
+    window.clearInterval(refreshTimer);
+    unsubscribe();
+  };
 };
 
 export const subscribeSettings = (
