@@ -57,11 +57,14 @@ service cloud.firestore {
       let allAllowedFields = [
         'id', 'title', 'date', 'startHour', 'startMinute', 'duration', 'color', 'notes', 'tags',
         'reminderMinutes', 'applyMode', 'applyDays', 'applyWeekInterval', 'applyWeekDays', 'applyUntil',
-        'createdAt', 'updatedAt', 'deviceId', 'syncStatus', 'version', 'isSynced', 'isSkipped', 'deletedAt'
+        'createdAt', 'updatedAt', 'serverUpdatedAt', 'deviceId', 'syncStatus', 'version', 'isSynced',
+        'isSkipped', 'deletedAt', 'cosmicStarAwardedAt'
       ];
       
       return data.keys().hasAll(requiredFields)
         && data.keys().hasOnly(allAllowedFields)
+        && (!('serverUpdatedAt' in data) || data.serverUpdatedAt is timestamp)
+        && (!('cosmicStarAwardedAt' in data) || data.cosmicStarAwardedAt is string)
         && data.id is string && data.id.size() <= 128
         && data.title is string && data.title.size() <= 500
         && data.date is string && data.date.size() <= 100
