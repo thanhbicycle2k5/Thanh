@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
 import { flushSyncQueue, markPlanForSync, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
+import { calculateStreak, getCompletedDayKeys } from './streak';
 import { Plan } from '../types';
 
 test('phone and desktop preserve moved/completed task fields', () => {
@@ -240,6 +241,34 @@ test('mobile completion merges with a newer desktop move', () => {
   assert.equal(reconciled[0].startHour, 15);
   assert.equal(reconciled[0].color, 'green');
   assert.equal(reconciled[0].cosmicStarAwardedAt, '2026-12-11T11:30:00.000Z');
+});
+
+test('desktop completion sync updates phone completed days and streak', () => {
+  const phonePlan: Plan = {
+    id: 'desktop-completion-streak',
+    title: 'Synced task',
+    date: '2026-12-20',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+    serverUpdatedAt: '2026-12-20T09:00:00.000Z',
+  };
+  const desktopCompletion: Plan = {
+    ...phonePlan,
+    color: 'green',
+    updatedAt: '2026-12-20T09:30:00.000Z',
+    serverUpdatedAt: '2026-12-20T10:00:00.000Z',
+  };
+
+  const merged = mergePlans([phonePlan], [desktopCompletion]);
+  const completedDayKeys = getCompletedDayKeys(merged);
+  const streak = calculateStreak(completedDayKeys, new Date(2026, 11, 20, 12));
+
+  assert.equal(merged[0].color, 'green');
+  assert.deepEqual(completedDayKeys, ['2026-12-20']);
+  assert.equal(streak.current, 1);
+  assert.equal(streak.completedToday, true);
 });
 
 test('server timestamp wins over a device clock that is ahead', () => {
