@@ -345,6 +345,33 @@ test('local edit wins even when its device clock is behind server time', () => {
   assert.equal(merged.serverUpdatedAt, undefined);
 });
 
+test('explicit yellow update wins over a completed cloud task', () => {
+  const completedPlan: Plan = {
+    id: 'undo-completion',
+    title: 'Task',
+    date: '2026-12-20',
+    startHour: 9,
+    duration: 1,
+    color: 'green',
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    serverUpdatedAt: '2026-12-20T10:00:00.000Z',
+  };
+  const yellowUpdate: Plan = {
+    ...completedPlan,
+    color: 'yellow',
+    isSkipped: false,
+    updatedAt: '2026-12-20T10:30:00.000Z',
+    serverUpdatedAt: undefined,
+    syncStatus: 'pending',
+  };
+
+  const merged = mergePlans([yellowUpdate], [completedPlan]);
+  const mergedChanges = mergePlanChanges(completedPlan, yellowUpdate, completedPlan);
+
+  assert.equal(merged[0].color, 'yellow');
+  assert.equal(mergedChanges.color, 'yellow');
+});
+
 test('completed status stays green while another task edit is merged', () => {
   const completedPlan: Plan = {
     id: 'completed-on-phone',

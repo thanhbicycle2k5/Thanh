@@ -25,8 +25,9 @@ test('expired gray tasks stay locked and do not change color when clicked again'
   assert.equal(getColorForClickCount('gray', 3), 'gray');
 });
 
-test('completed tasks stay green after any additional clicks', () => {
-  assert.equal(getColorForClickCount('green', 2), 'green');
+test('a double-click turns a completed task back to yellow', () => {
+  assert.equal(getColorForClickCount('green', 1), 'green');
+  assert.equal(getColorForClickCount('green', 2), 'yellow');
   assert.equal(getColorForClickCount('green', 3), 'green');
 });
 

@@ -1168,9 +1168,11 @@ function ScheduleGridComponent({
       pendingPlanClick.current = null;
       if (existing.color === 'gray') {
         setGrayTaskToResolve(existing);
-      } else if (existing.color !== 'green') {
+      } else {
         const nextColor = getColorForClickCount(existing.color, 2);
-        onUpdatePlan({ ...existing, color: nextColor, isSkipped: false }, { suppressCompletionToast: true });
+        if (nextColor !== existing.color) {
+          onUpdatePlan({ ...existing, color: nextColor, isSkipped: false }, { suppressCompletionToast: true });
+        }
       }
       return;
     }
