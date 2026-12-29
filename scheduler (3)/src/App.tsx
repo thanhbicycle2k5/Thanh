@@ -1935,6 +1935,17 @@ function PlannerApp() {
     };
   }, [user, syncPendingUserData]);
 
+  React.useEffect(() => {
+    if (!user || !isOnline) return;
+
+    const retryPendingSync = () => {
+      if (!storage.hasPendingSync(user.uid) && !hasQueuedOperations(user.uid)) return;
+      void syncPendingUserData(user.uid);
+    };
+    const timer = window.setInterval(retryPendingSync, 15_000);
+    return () => window.clearInterval(timer);
+  }, [isOnline, syncPendingUserData, user]);
+
   // Data Migration / Initial Fetch
   React.useEffect(() => {
      settleRedirectAuth()
