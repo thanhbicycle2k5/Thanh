@@ -32,7 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { START_MINUTE_OPTIONS, doPlanTimesOverlap, formatPlanTime, getPlanEndMinutes, getProfessionalTaskLayouts, getTopmostNonOverlappingPlans } from '../lib/taskTime';
+import { START_MINUTE_OPTIONS, doPlanTimesOverlap, formatPlanTime, getPlanDurationMinutes, getPlanEndMinutes, getProfessionalTaskLayouts, getTopmostNonOverlappingPlans } from '../lib/taskTime';
 import { getColorForClickCount } from '../lib/taskColor';
 import { createAppliedOccurrencePlan, getAppliedOccurrenceDateKeys } from '../lib/taskRecurrence';
 import { getTaskClipboardText, parsePlainTask, type CopiedTask } from '../lib/taskClipboard';
@@ -256,13 +256,15 @@ const ScheduleCell = React.memo(function ScheduleCell({
   const cellBackground = plan
     ? PLAN_BACKGROUND_COLORS[plan.color]
     : `color-mix(in srgb, var(--card) ${effectiveBoardOpacity * 100}%, transparent)`;
+  const showTaskTimes = Boolean((plan?.startMinute ?? 0) > 0 || (plan?.endMinute ?? 0) > 0);
+  const rowSpan = plan ? plan.duration + ((plan.endMinute ?? 0) > 0 ? 1 : 0) : 1;
 
   return (
     <td
       data-schedule-cell="true"
       data-day={dayKey}
       data-hour={hour}
-      rowSpan={plan?.duration || 1}
+      rowSpan={rowSpan}
       className={cn(
         "border p-0 relative group cursor-pointer transition-colors duration-150 border-border",
         plan ? COLOR_MAP[plan.color] : "hover:bg-transparent",
@@ -297,7 +299,7 @@ const ScheduleCell = React.memo(function ScheduleCell({
     >
       {plan ? (
         <div
-          className={cn("w-full h-full p-1.5 text-[10px] md:text-xs font-bold flex flex-col items-center justify-center text-center relative leading-tight gap-0.5 cursor-grab touch-pan-x touch-pan-y select-none", (plan.startMinute ?? 0) > 0 && "pt-4", isDragging && "cursor-grabbing opacity-60")}
+          className={cn("w-full h-full p-1.5 text-[10px] md:text-xs font-bold flex flex-col items-center justify-center text-center relative leading-tight gap-0.5 cursor-grab touch-pan-x touch-pan-y select-none", showTaskTimes && "pt-4 pb-4", isDragging && "cursor-grabbing opacity-60")}
           onPointerDown={(e) => handlePlanPointerDown(plan, e)}
           onPointerMove={handlePlanPointerMove}
           onPointerUp={handlePlanPointerUp}
@@ -309,16 +311,21 @@ const ScheduleCell = React.memo(function ScheduleCell({
           onContextMenu={(e) => e.preventDefault()}
           onClick={handlePlanClick}
         >
-          {(plan.startMinute ?? 0) > 0 && (
+          {showTaskTimes && (
             <span className="absolute left-1 top-0.5 text-[8px] md:text-[9px] font-black tracking-wide opacity-80">
               {formatPlanTime(plan.startHour, plan.startMinute ?? 0)}
+            </span>
+          )}
+          {showTaskTimes && (
+            <span className="absolute bottom-0.5 left-1 text-[8px] md:text-[9px] font-black tracking-wide opacity-80">
+              {formatPlanTime(plan.startHour + plan.duration, plan.endMinute ?? 0)}
             </span>
           )}
           <span className={cn(plan.title === '' && "italic opacity-30", plan.isSkipped && "line-through")}>
             {plan.title || t('enterTask')}
           </span>
-          {plan.duration > 1 && (
-            <span className="text-[9px] opacity-50">{plan.duration}{t('hours_suffix')}</span>
+          {getPlanDurationMinutes(plan) > 60 && (
+            <span className="text-[9px] opacity-50">{Number((getPlanDurationMinutes(plan) / 60).toFixed(2))}{t('hours_suffix')}</span>
           )}
           {plan.notes && (
             <span className="absolute top-0.5 left-0.5 w-1.5 h-1.5 rounded-full bg-current opacity-40" title={plan.notes} />
@@ -362,7 +369,7 @@ const ScheduleCell = React.memo(function ScheduleCell({
           className="pointer-events-none absolute left-0 right-0 z-10 h-1 -translate-y-1/2 rounded-full bg-primary shadow-[0_0_0_2px_color-mix(in_srgb,var(--primary)_25%,transparent)]"
           style={{
             top: plan
-              ? `${Math.min(100, Math.max(0, ((dropTargetHour - hour) / plan.duration) * 100))}%`
+                ? `${Math.min(100, Math.max(0, ((dropTargetHour - hour) / rowSpan) * 100))}%`
               : '0%',
           }}
         />
@@ -529,6 +536,7 @@ function ScheduleGridComponent({
   const [newTitle, setNewTitle] = React.useState('');
   const [newColor, setNewColor] = React.useState<PlanColor>('yellow');
   const [newStartMinute, setNewStartMinute] = React.useState<number>(0);
+  const [newEndMinute, setNewEndMinute] = React.useState<number>(0);
   const [newDuration, setNewDuration] = React.useState(1);
   const [newApplyMode, setNewApplyMode] = React.useState<TaskApplyMode>('none');
   const [newApplyDays, setNewApplyDays] = React.useState<NonNullable<Plan['applyDays']>>([]);
@@ -657,7 +665,8 @@ function ScheduleGridComponent({
     visiblePlans.forEach((plan) => {
       const dayKey = getPlanLocalDateKey(plan.date);
       if (!dayKey) return;
-      for (let hour = plan.startHour + 1; hour < plan.startHour + plan.duration; hour += 1) {
+      const occupiedEndHour = plan.startHour + plan.duration + ((plan.endMinute ?? 0) > 0 ? 1 : 0);
+      for (let hour = plan.startHour + 1; hour < occupiedEndHour; hour += 1) {
         map.set(`${dayKey}#${hour}`, true);
       }
     });
@@ -868,27 +877,27 @@ function ScheduleGridComponent({
 
     const targetDate = new Date(`${target.day}T00:00:00`);
     const adjustedDuration = Math.max(1, Math.min(state.plan.duration, endHour - target.hour));
-    const targetEndHour = target.hour + adjustedDuration;
+    const targetEndMinutes = getPlanEndMinutes({
+      startHour: target.hour,
+      startMinute: state.plan.startMinute ?? 0,
+      duration: adjustedDuration,
+      endMinute: state.plan.endMinute ?? 0,
+    });
 
     const overlappingPlans = plans.filter((plan) => {
       if (plan.id === state.plan.id || !isSameDay(new Date(plan.date), targetDate)) return false;
       const planStart = plan.startHour * 60 + (plan.startMinute ?? 0);
       const planEnd = getPlanEndMinutes(plan);
       const targetStart = target.hour * 60 + (state.plan.startMinute ?? 0);
-      const targetEnd = getPlanEndMinutes({
-        startHour: target.hour,
-        startMinute: state.plan.startMinute ?? 0,
-        duration: adjustedDuration,
-      });
-      return planStart < targetEnd && targetStart < planEnd;
+      return planStart < targetEndMinutes && targetStart < planEnd;
     });
 
     const conflictingPlan = overlappingPlans[0];
     if (conflictingPlan) {
-      const conflictingEndHour = getPlanEndMinutes(conflictingPlan) / 60;
+      const conflictingEndMinutes = getPlanEndMinutes(conflictingPlan);
 
       if (target.hour === conflictingPlan.startHour) {
-        if (targetEndHour >= conflictingEndHour) {
+        if (targetEndMinutes >= conflictingEndMinutes) {
           toast.error('Task mới chiếm toàn bộ khung giờ của task hiện tại');
           return;
         }
@@ -904,6 +913,7 @@ function ScheduleGridComponent({
       onUpdatePlan({
         ...conflictingPlan,
         duration: target.hour - conflictingPlan.startHour,
+        endMinute: state.plan.startMinute ?? 0,
       });
     }
 
@@ -1015,19 +1025,22 @@ function ScheduleGridComponent({
       return;
     }
 
-    const targetEndHour = pendingMove.targetHour + pendingMove.plan.duration;
-    const conflictingEndHour = getPlanEndMinutes(pendingMove.conflictingPlan) / 60;
-    const remainingDuration = conflictingEndHour - targetEndHour;
-    if (remainingDuration <= 0) {
+    const targetEndMinutes = getPlanEndMinutes(pendingMove.plan);
+    const conflictingEndMinutes = getPlanEndMinutes(pendingMove.conflictingPlan);
+    if (conflictingEndMinutes <= targetEndMinutes) {
       toast.error('Task mới chiếm toàn bộ khung giờ của task hiện tại');
       setPendingMove(null);
       return;
     }
+    const targetEndHour = Math.floor(targetEndMinutes / 60);
+    const targetEndMinute = targetEndMinutes % 60;
+    const conflictingEndHour = Math.floor(conflictingEndMinutes / 60);
+    const remainingDuration = Math.max(1, conflictingEndHour - targetEndHour);
 
     onUpdatePlan({
       ...pendingMove.conflictingPlan,
       startHour: targetEndHour,
-      startMinute: 0,
+      startMinute: targetEndMinute,
       duration: remainingDuration,
     });
     onUpdatePlan({
@@ -1060,7 +1073,12 @@ function ScheduleGridComponent({
         const planStart = plan.startHour * 60 + (plan.startMinute ?? 0);
         const planEnd = getPlanEndMinutes(plan);
         const pastedStart = hour * 60 + (copiedTask.startMinute ?? 0);
-        const pastedEnd = getPlanEndMinutes({ startHour: hour, startMinute: copiedTask.startMinute ?? 0, duration });
+        const pastedEnd = getPlanEndMinutes({
+          startHour: hour,
+          startMinute: copiedTask.startMinute ?? 0,
+          duration,
+          endMinute: copiedTask.endMinute ?? 0,
+        });
         return planStart < pastedEnd && pastedStart < planEnd;
       });
 
@@ -1075,6 +1093,7 @@ function ScheduleGridComponent({
         date: dateIso,
         startHour: hour,
         startMinute: copiedTask.startMinute ?? 0,
+        endMinute: copiedTask.endMinute ?? 0,
         duration,
         color: copiedTask.color,
       });
@@ -1105,6 +1124,7 @@ function ScheduleGridComponent({
       setNewTitle(existing.title);
       setNewColor(existing.color);
       setNewStartMinute(existing.startMinute ?? 0);
+      setNewEndMinute(existing.endMinute ?? 0);
       setNewDuration(existing.duration);
       setNewApplyMode(existing.applyMode || 'none');
       setNewApplyDays(existing.applyDays || []);
@@ -1134,12 +1154,14 @@ function ScheduleGridComponent({
           date: date.toISOString(),
           startHour: hour,
           startMinute,
+          endMinute: 0,
           duration: 1,
           color: 'yellow'
         } as Plan);
         setNewTitle('');
         setNewColor('yellow');
         setNewStartMinute(startMinute);
+        setNewEndMinute(0);
         setNewDuration(1);
         setNewApplyMode('none');
         setNewApplyDays([]);
@@ -1196,6 +1218,7 @@ function ScheduleGridComponent({
       || (!allowTitleMismatch && candidate.title !== source.title)
       || candidate.startHour !== source.startHour
       || (candidate.startMinute ?? 0) !== (source.startMinute ?? 0)
+      || (candidate.endMinute ?? 0) !== (source.endMinute ?? 0)
       || candidate.duration !== source.duration) {
       return false;
     }
@@ -1271,6 +1294,7 @@ function ScheduleGridComponent({
     setNewTitle(plan.title);
     setNewColor(plan.color);
     setNewStartMinute(plan.startMinute ?? 0);
+    setNewEndMinute(plan.endMinute ?? 0);
     setNewDuration(plan.duration);
     const appliedOccurrence = isAppliedOccurrence(plan);
     const appliedSource = appliedOccurrence ? getAppliedSourcePlan(plan) : undefined;
@@ -1303,7 +1327,7 @@ function ScheduleGridComponent({
       : newApplyMode !== 'none'
         ? previousPlan.recurrenceGroupId ?? crypto.randomUUID()
         : undefined;
-    const basePlan = { ...editingPlan, title: newTitle, color: newColor, startMinute: newStartMinute, duration: newDuration, applyMode: newApplyMode, applyDays: newApplyDays.length? newApplyDays: undefined, applyWeekInterval: newApplyWeekInterval, applyWeekDays: newApplyWeekDays.length? newApplyWeekDays: undefined, applyUntil: newApplyUntil || undefined, recurrenceGroupId, notes: newNotes || undefined };
+    const basePlan = { ...editingPlan, title: newTitle, color: newColor, startMinute: newStartMinute, endMinute: newEndMinute, duration: newDuration, applyMode: newApplyMode, applyDays: newApplyDays.length? newApplyDays: undefined, applyWeekInterval: newApplyWeekInterval, applyWeekDays: newApplyWeekDays.length? newApplyWeekDays: undefined, applyUntil: newApplyUntil || undefined, recurrenceGroupId, notes: newNotes || undefined };
     const wasGreen = previousPlan.color === 'green';
     const isDisablingRecurrence = !isNew && !appliedOccurrence && previousPlan.applyMode !== 'none' && newApplyMode === 'none';
     const previousWeekDays = [...(previousPlan.applyWeekDays ?? [])].sort().join(',');
@@ -1333,12 +1357,12 @@ function ScheduleGridComponent({
       ? previousGeneratedPlans.filter((plan) => !generatedPlanIdsToRemove.has(plan.id))
       : [];
 
-    const overlaps = (dateIso: string, startHour: number, startMinute: number, duration: number) => {
-      const candidate = { date: dateIso, startHour, startMinute, duration };
+    const overlaps = (dateIso: string, startHour: number, startMinute: number, duration: number, endMinute: number) => {
+      const candidate = { date: dateIso, startHour, startMinute, duration, endMinute };
       return allPlans.some((plan) => !generatedPlanIdsToRemove.has(plan.id) && doPlanTimesOverlap(plan, candidate));
     };
 
-    if (isNew && overlaps(basePlan.date, basePlan.startHour, basePlan.startMinute ?? 0, basePlan.duration)) {
+    if (isNew && overlaps(basePlan.date, basePlan.startHour, basePlan.startMinute ?? 0, basePlan.duration, basePlan.endMinute ?? 0)) {
       toast.error('Ô này hoặc thời lượng task đã có task khác');
       return;
     }
@@ -1349,7 +1373,7 @@ function ScheduleGridComponent({
       const baseDateKey = format(new Date(basePlan.date), 'yyyy-MM-dd');
       const addGeneratedPlan = async (candidateKey: string) => {
         if (candidateKey <= baseDateKey
-          || overlaps(candidateKey, basePlan.startHour, basePlan.startMinute ?? 0, basePlan.duration)) {
+          || overlaps(candidateKey, basePlan.startHour, basePlan.startMinute ?? 0, basePlan.duration, basePlan.endMinute ?? 0)) {
           return;
         }
 
@@ -1398,6 +1422,7 @@ function ScheduleGridComponent({
         ...editingPlan,
         title: newTitle,
         startMinute: newStartMinute,
+        endMinute: newEndMinute,
         duration: newDuration,
         color: newColor,
         notes: newNotes || undefined,
@@ -1821,7 +1846,7 @@ function ScheduleGridComponent({
                       handlePlanTouchMove={handlePlanTouchMove}
                       handlePlanTouchEnd={handlePlanTouchEnd}
                       isDragging={draggingPlanId === plan?.id}
-                      isDropTarget={dragTarget?.day === dayKey && dragTarget.hour >= hour && dragTarget.hour < hour + (plan?.duration || 1)}
+                      isDropTarget={Boolean(plan && dragTarget?.day === dayKey && dragTarget.hour >= hour && dragTarget.hour * 60 < getPlanEndMinutes(plan))}
                       dropTargetHour={dragTarget?.day === dayKey ? dragTarget.hour : null}
                       t={t}
                       boardOpacity={visibleBoardOpacity}
@@ -2001,43 +2026,66 @@ function ScheduleGridComponent({
             <div className="grid grid-cols-2 items-end gap-3">
               <div className="space-y-2">
                 <Label className="text-xs font-bold text-muted-foreground">
-                  {t('startMinute')}
+                  {t('startTime')}
                 </Label>
-                <Select
-                  value={String(newStartMinute)}
-                  onValueChange={(v) => setNewStartMinute(Number(v))}
-                >
-                  <SelectTrigger className="w-full bg-muted/50 border-border">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {START_MINUTE_OPTIONS.map((minute) => (
-                      <SelectItem key={minute} value={String(minute)}>{minute} phút</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex items-center gap-1">
+                  <span className="flex h-10 min-w-0 flex-1 items-center justify-center rounded-md border border-border bg-muted/50 px-2 font-medium">
+                    {formatPlanTime(editingPlan?.startHour ?? 0, 0).slice(0, 2)}
+                  </span>
+                  <span>:</span>
+                  <Select value={String(newStartMinute)} onValueChange={(v) => setNewStartMinute(Number(v))}>
+                    <SelectTrigger aria-label={t('startTime')} className="min-w-0 flex-1 bg-muted/50 px-2 border-border">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {START_MINUTE_OPTIONS.map((minute) => (
+                        <SelectItem key={minute} value={String(minute)}>{String(minute).padStart(2, '0')}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <div className="space-y-2">
                 <Label className="text-xs font-bold text-muted-foreground">
-                  {t('duration')}
+                  {t('endTime')}
                 </Label>
-                <Select
-                  value={String(newDuration)}
-                  onValueChange={(v) => setNewDuration(Number(v))}
-                >
-                  <SelectTrigger className="w-full bg-muted/50 border-border">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Array.from({ length: editingPlan ? maxDuration(editingPlan.startHour) : 8 }, (_, i) => i + 1).map(h => (
-                      <SelectItem key={h} value={String(h)}>{h} {t('hours_suffix')}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex items-center gap-1">
+                  <Select value={String(newDuration)} onValueChange={(v) => setNewDuration(Number(v))}>
+                    <SelectTrigger aria-label={t('endTime')} className="min-w-0 flex-1 bg-muted/50 px-2 border-border">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Array.from({ length: editingPlan ? maxDuration(editingPlan.startHour) : 8 }, (_, i) => i + 1).map((hours) => (
+                        <SelectItem key={hours} value={String(hours)}>
+                          {formatPlanTime((editingPlan?.startHour ?? 0) + hours, 0).slice(0, 2)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <span>:</span>
+                  <Select value={String(newEndMinute)} onValueChange={(v) => setNewEndMinute(Number(v))}>
+                    <SelectTrigger aria-label={t('endTime')} className="min-w-0 flex-1 bg-muted/50 px-2 border-border">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {START_MINUTE_OPTIONS.map((minute) => (
+                        <SelectItem key={minute} value={String(minute)}>{String(minute).padStart(2, '0')}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
-            <div className="flex items-center justify-end text-[11px] text-muted-foreground">
-              {formatPlanTime(editingPlan?.startHour ?? 0, newStartMinute)} → {formatPlanTime((editingPlan?.startHour ?? 0) + newDuration, 0)}
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>{t('totalDuration')}</span>
+              <span className="font-semibold text-foreground">
+                {((getPlanDurationMinutes({
+                  startHour: editingPlan?.startHour ?? 0,
+                  startMinute: newStartMinute,
+                  duration: newDuration,
+                  endMinute: newEndMinute,
+                }) / 60).toLocaleString(language === 'vi' ? 'vi-VN' : 'en-US', { maximumFractionDigits: 2 }))} {t('hours_suffix')}
+              </span>
             </div>
             <div className="grid grid-cols-4 items-center gap-3">
               <Label className="text-right text-xs font-bold text-muted-foreground">

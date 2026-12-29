@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { doPlanTimesOverlap, getPlanReminderDate, getPlanStartDate, getPlanEndDate, getPlanEndMinutes, getProfessionalTaskLayouts, getTopmostNonOverlappingPlans, START_MINUTE_OPTIONS, isPlanPastEndGracePeriod, isReminderStillRelevant, isWithinReminderWindow } from './taskTime';
+import { doPlanTimesOverlap, getPlanReminderDate, getPlanStartDate, getPlanEndDate, getPlanDurationMinutes, getPlanEndMinutes, getProfessionalTaskLayouts, getTopmostNonOverlappingPlans, START_MINUTE_OPTIONS, isPlanPastEndGracePeriod, isReminderStillRelevant, isWithinReminderWindow } from './taskTime';
 
 test('supports start minutes in 5-minute increments', () => {
   const date = getPlanStartDate({
@@ -47,6 +47,33 @@ test('keeps the end time on a whole hour when start minute is not zero', () => {
   assert.equal(endOfFirstTask, 8 * 60);
   assert.equal(startOfNextTask, endOfFirstTask);
   assert.ok(startOfNextTask >= endOfFirstTask);
+});
+
+test('supports a custom end minute and calculates the elapsed duration', () => {
+  const plan = {
+    startHour: 8,
+    startMinute: 30,
+    duration: 1,
+    endMinute: 30,
+  };
+
+  assert.equal(getPlanEndMinutes(plan), 9 * 60 + 30);
+  assert.equal(getPlanDurationMinutes(plan), 60);
+  assert.equal(getPlanEndMinutes({ ...plan, endMinute: 0 }), 9 * 60);
+  assert.equal(getPlanDurationMinutes({ ...plan, endMinute: 0 }), 30);
+});
+
+test('custom end minutes are included when checking overlap boundaries', () => {
+  const plan = {
+    date: '2026-10-19',
+    startHour: 8,
+    startMinute: 30,
+    duration: 1,
+    endMinute: 30,
+  };
+
+  assert.equal(doPlanTimesOverlap(plan, { ...plan, startHour: 9, startMinute: 15 }), true);
+  assert.equal(doPlanTimesOverlap(plan, { ...plan, startHour: 9, startMinute: 30 }), false);
 });
 
 test('detects overlapping task times when task dates are ISO timestamps', () => {
@@ -102,6 +129,7 @@ test('professional task layout uses exact durations and separate lanes for overl
       startHour: 8,
       startMinute: 30,
       duration: 1,
+      endMinute: 30,
       color: 'yellow' as const,
     },
     {

@@ -6,7 +6,7 @@ import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { Language, Plan, PlanColor } from '../types';
 import { subscribeSharedSchedule, SharedScheduleSnapshot } from '../lib/firebase';
-import { formatPlanTime, getProfessionalTaskLayouts } from '../lib/taskTime';
+import { formatPlanTime, getPlanDurationMinutes, getPlanEndMinutes, getProfessionalTaskLayouts } from '../lib/taskTime';
 import { getLocalDateKey } from '../lib/streak';
 
 const COLORS: Record<PlanColor, string> = {
@@ -123,10 +123,18 @@ function SharedWeekPage({
                 <td className="shared-time-column">{hour}:00</td>
                 {days.map((day) => {
                   const plan = weekPlans.find((item) => isSameDay(new Date(item.date), day) && item.startHour === hour);
-                  const occupied = weekPlans.some((item) => isSameDay(new Date(item.date), day) && item.startHour < hour && item.startHour + item.duration > hour);
+                  const occupied = weekPlans.some((item) => isSameDay(new Date(item.date), day)
+                    && item.startHour < hour
+                    && getPlanEndMinutes(item) > hour * 60);
                   if (occupied) return null;
-                  return <td key={`${day.toISOString()}-${hour}`} rowSpan={plan?.duration || 1} style={plan ? { backgroundColor: COLORS[plan.color] } : undefined}>
-                    {plan && <><strong style={{ textDecoration: plan.isSkipped ? 'line-through' : undefined }}>{plan.title || labels.task}</strong>{plan.duration > 1 && <small>{plan.duration}{labels.hours}</small>}</>}
+                  return <td key={`${day.toISOString()}-${hour}`} rowSpan={plan ? plan.duration + ((plan.endMinute ?? 0) > 0 ? 1 : 0) : 1} style={plan ? { backgroundColor: COLORS[plan.color] } : undefined}>
+                    {plan && <>
+                      {(plan.startMinute ?? 0) > 0 || (plan.endMinute ?? 0) > 0
+                        ? <small>{formatPlanTime(plan.startHour, plan.startMinute ?? 0)}<br />{formatPlanTime(plan.startHour + plan.duration, plan.endMinute ?? 0)}</small>
+                        : null}
+                      <strong style={{ textDecoration: plan.isSkipped ? 'line-through' : undefined }}>{plan.title || labels.task}</strong>
+                      {getPlanDurationMinutes(plan) > 60 && <small>{Number((getPlanDurationMinutes(plan) / 60).toFixed(2))}{labels.hours}</small>}
+                    </>}
                   </td>;
                 })}
               </tr>

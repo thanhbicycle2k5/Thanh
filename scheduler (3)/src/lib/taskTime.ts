@@ -35,15 +35,17 @@ export const isReminderStillRelevant = (minutesUntilStart: number) => {
     && minutesUntilStart <= REMINDER_LEAD_MINUTES;
 };
 
-export const getPlanEndMinutes = (plan: Pick<Plan, 'startHour' | 'startMinute' | 'duration'>) => {
-  // Keep task end aligned to whole-hour boundaries even when the start minute is not 0.
-  // Example: 07:15 + 1 hour = 08:00, not 08:15.
-  return (plan.startHour + plan.duration) * 60;
+export const getPlanEndMinutes = (plan: Pick<Plan, 'startHour' | 'startMinute' | 'endMinute' | 'duration'>) => {
+  // Duration preserves the existing whole-hour end offset; endMinute adds an optional minute adjustment.
+  return (plan.startHour + plan.duration) * 60 + (plan.endMinute ?? 0);
 };
 
+export const getPlanDurationMinutes = (plan: Pick<Plan, 'startHour' | 'startMinute' | 'endMinute' | 'duration'>) =>
+  getPlanEndMinutes(plan) - (plan.startHour * 60 + (plan.startMinute ?? 0));
+
 export const doPlanTimesOverlap = (
-  first: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'duration'>,
-  second: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'duration'>,
+  first: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'endMinute' | 'duration'>,
+  second: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'endMinute' | 'duration'>,
 ) => {
   const firstDateKey = getPlanLocalDateKey(first.date);
   if (!firstDateKey || firstDateKey !== getPlanLocalDateKey(second.date)) return false;
@@ -101,7 +103,7 @@ export const getProfessionalTaskLayouts = (plans: Plan[]): ProfessionalTaskLayou
         plan,
         dayKey: getPlanLocalDateKey(plan.date)!,
         startMinute: plan.startHour * 60 + (plan.startMinute ?? 0),
-        endMinute: plan.startHour * 60 + (plan.startMinute ?? 0) + plan.duration * 60,
+        endMinute: getPlanEndMinutes(plan),
       }))
       .filter(({ startMinute, endMinute }) => Number.isFinite(startMinute)
         && Number.isFinite(endMinute)
@@ -151,7 +153,7 @@ export const getProfessionalTaskLayouts = (plans: Plan[]): ProfessionalTaskLayou
     || left.plan.id.localeCompare(right.plan.id));
 };
 
-export const getPlanEndDate = (plan: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'duration'>) => {
+export const getPlanEndDate = (plan: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'endMinute' | 'duration'>) => {
   const end = getPlanStartDate(plan);
   end.setHours(0, 0, 0, 0);
   end.setMinutes(getPlanEndMinutes(plan));
@@ -159,6 +161,6 @@ export const getPlanEndDate = (plan: Pick<Plan, 'date' | 'startHour' | 'startMin
 };
 
 export const isPlanPastEndGracePeriod = (
-  plan: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'duration'>,
+  plan: Pick<Plan, 'date' | 'startHour' | 'startMinute' | 'endMinute' | 'duration'>,
   now: Date = new Date()
 ) => now.getTime() >= getPlanEndDate(plan).getTime() + 60 * 60 * 1000;

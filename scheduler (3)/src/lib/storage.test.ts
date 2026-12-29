@@ -13,12 +13,14 @@ test('invalid grid fields are normalized before rendering', () => {
     date: '2026-12-20',
     startHour: 24,
     startMinute: 75,
+    endMinute: 27,
     duration: 99,
     color: 'yellow',
   });
 
   assert.equal(normalized.startHour, 23);
   assert.equal(normalized.startMinute, 55);
+  assert.equal(normalized.endMinute, 25);
   assert.equal(normalized.duration, 12);
 });
 
@@ -41,6 +43,34 @@ test('phone and desktop preserve moved/completed task fields', () => {
   assert.equal(normalized.color, 'green');
   assert.deepEqual(normalized.tags, ['work', 'urgent']);
   assert.equal(normalized.cosmicStarAwardedAt, '2026-12-11T12:00:00.000Z');
+});
+
+test('end-minute edits merge across devices with other task changes', () => {
+  const base: Plan = {
+    id: 'end-minute-sync',
+    title: 'Task',
+    date: '2026-12-12',
+    startHour: 8,
+    startMinute: 30,
+    duration: 1,
+    color: 'yellow',
+    endMinute: 0,
+    updatedAt: '2026-12-12T08:00:00.000Z',
+    version: 1,
+  };
+  const localEdit = {
+    ...base,
+    endMinute: 30,
+    syncStatus: 'pending' as const,
+    updatedAt: '2026-12-12T09:00:00.000Z',
+    version: 2,
+  };
+  const remoteEdit = { ...base, notes: 'Updated remotely' };
+
+  const merged = mergePlanChanges(base, localEdit, remoteEdit);
+
+  assert.equal(merged.endMinute, 30);
+  assert.equal(merged.notes, 'Updated remotely');
 });
 
 test('cosmic star total is preserved and invalid totals normalize to zero', () => {

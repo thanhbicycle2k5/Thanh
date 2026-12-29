@@ -7,6 +7,7 @@ export interface Plan {
   date: string;
   startHour: number;
   startMinute?: number;
+  endMinute?: number;
   duration: number;
   color: PlanColor;
   notes?: string;

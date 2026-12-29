@@ -43,6 +43,9 @@ export const normalizePlanForStorage = (plan: Partial<Plan>): Plan => {
   const rawDuration = typeof plan.duration === 'number' && Number.isFinite(plan.duration)
     ? plan.duration
     : 1;
+  const rawEndMinute = typeof plan.endMinute === 'number' && Number.isFinite(plan.endMinute)
+    ? plan.endMinute
+    : 0;
   const next: Plan = {
     ...plan,
     id: plan.id || `plan-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -50,6 +53,7 @@ export const normalizePlanForStorage = (plan: Partial<Plan>): Plan => {
     date: safeDate,
     startHour,
     startMinute: Math.min(55, Math.max(0, Math.round(rawStartMinute / 5) * 5)),
+    endMinute: Math.min(55, Math.max(0, Math.round(rawEndMinute / 5) * 5)),
     duration: Math.min(12, Math.max(1, Math.round(rawDuration))),
     color: plan.color || 'yellow',
     notes: plan.notes || undefined,
@@ -235,6 +239,7 @@ const PLAN_CONTENT_FIELDS = [
   'date',
   'startHour',
   'startMinute',
+  'endMinute',
   'duration',
   'color',
   'notes',
