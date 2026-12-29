@@ -2035,7 +2035,7 @@ function ScheduleGridComponent({
                   </span>
                   <span>:</span>
                   <Select value={String(newStartMinute)} onValueChange={(v) => setNewStartMinute(Number(v))}>
-                    <SelectTrigger aria-label={t('startTime')} className="h-10 min-w-0 flex-1 bg-muted/50 px-2 border-border">
+                    <SelectTrigger aria-label={t('startTime')} className="h-10 data-[size=default]:h-10 min-w-0 flex-1 bg-muted/50 px-2 border-border">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -2055,7 +2055,7 @@ function ScheduleGridComponent({
                     value={String((editingPlan?.startHour ?? 0) + newDuration)}
                     onValueChange={(v) => setNewDuration(Number(v) - (editingPlan?.startHour ?? 0))}
                   >
-                    <SelectTrigger aria-label={t('endTime')} className="h-10 min-w-0 flex-1 bg-muted/50 px-2 border-border">
+                    <SelectTrigger aria-label={t('endTime')} className="h-10 data-[size=default]:h-10 min-w-0 flex-1 bg-muted/50 px-2 border-border">
                       <SelectValue>{formatPlanTime((editingPlan?.startHour ?? 0) + newDuration, 0).slice(0, 2)}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
@@ -2071,7 +2071,7 @@ function ScheduleGridComponent({
                   </Select>
                   <span>:</span>
                   <Select value={String(newEndMinute)} onValueChange={(v) => setNewEndMinute(Number(v))}>
-                    <SelectTrigger aria-label={t('endTime')} className="h-10 min-w-0 flex-1 bg-muted/50 px-2 border-border">
+                    <SelectTrigger aria-label={t('endTime')} className="h-10 data-[size=default]:h-10 min-w-0 flex-1 bg-muted/50 px-2 border-border">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
