@@ -433,7 +433,12 @@ const getSyncErrorMessage = (error: unknown): string => {
   try {
     const parsed: unknown = JSON.parse(message);
     if (parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string') {
-      return parsed.error.slice(0, 300);
+      const operation = 'operationType' in parsed && typeof parsed.operationType === 'string'
+        ? parsed.operationType.toUpperCase()
+        : null;
+      const path = 'path' in parsed && typeof parsed.path === 'string' ? parsed.path : null;
+      const context = [operation, path].filter(Boolean).join(' ');
+      return `${context ? `${context}: ` : ''}${parsed.error}`.slice(0, 300);
     }
   } catch {
     // Keep the original error text when it is not structured Firestore data.
