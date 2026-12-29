@@ -449,8 +449,11 @@ function ScheduleGridComponent({
   React.useEffect(() => {
     const scheduleGrid = scheduleGridRef.current;
     if (!scheduleGrid) return;
+    const mainScrollContainer = document.getElementById('main-scroll-container');
 
     let touchStart: { x: number; y: number } | null = null;
+    let previousScrollTop = mainScrollContainer?.scrollTop ?? 0;
+    let upwardScrollDistance = 0;
     const handleTouchStart = (event: TouchEvent) => {
       if (window.innerWidth >= 768 || event.touches.length !== 1) {
         touchStart = null;
@@ -477,24 +480,42 @@ function ScheduleGridComponent({
       touchStart = null;
 
       if (deltaY >= 18 && deltaY > deltaX) {
-        setIsScheduleModeVisible((visible) => !visible);
+        setIsScheduleModeVisible(true);
+      } else if (deltaY <= -18 && -deltaY > deltaX) {
+        setIsScheduleModeVisible(false);
       }
     };
     const handleTouchCancel = () => {
       touchStart = null;
     };
+    const handleScroll = () => {
+      if (!mainScrollContainer || window.innerWidth >= 768) return;
+      const currentScrollTop = mainScrollContainer.scrollTop;
+      const scrollDelta = currentScrollTop - previousScrollTop;
+      upwardScrollDistance = scrollDelta > 0 ? upwardScrollDistance + scrollDelta : 0;
+      previousScrollTop = currentScrollTop;
+
+      if (upwardScrollDistance >= 12) {
+        setIsScheduleModeVisible(false);
+        upwardScrollDistance = 0;
+      }
+    };
     const handleResize = () => {
+      previousScrollTop = mainScrollContainer?.scrollTop ?? 0;
+      upwardScrollDistance = 0;
       setIsScheduleModeVisible(window.innerWidth >= 768);
     };
 
     scheduleGrid.addEventListener('touchstart', handleTouchStart, { passive: true });
     scheduleGrid.addEventListener('touchend', handleTouchEnd, { passive: true });
     scheduleGrid.addEventListener('touchcancel', handleTouchCancel, { passive: true });
+    mainScrollContainer?.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', handleResize);
     return () => {
       scheduleGrid.removeEventListener('touchstart', handleTouchStart);
       scheduleGrid.removeEventListener('touchend', handleTouchEnd);
       scheduleGrid.removeEventListener('touchcancel', handleTouchCancel);
+      mainScrollContainer?.removeEventListener('scroll', handleScroll);
       window.removeEventListener('resize', handleResize);
     };
   }, []);
