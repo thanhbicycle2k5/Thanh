@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { translations, type TranslationKey } from '../lib/i18n';
-import { getYearlyRecap, getYearlyWeekStats } from '../lib/yearlyRecap';
+import { getYearlyRecap, getYearlyWeekStats, shouldShowYearlyRecap } from '../lib/yearlyRecap';
 import type { Language, Plan } from '../types';
 import { YearlyRecapCard } from './YearlyRecapCard';
 
@@ -40,6 +40,7 @@ export const AnnualSummaryDialog = React.memo(function AnnualSummaryDialog({
   const [year, setYear] = React.useState(initialYear);
   const locale = language === 'vi' ? vi : enUS;
   const t = (key: TranslationKey, replacements?: Record<string, string>) => translate(language, key, replacements);
+  const showRecap = shouldShowYearlyRecap(year);
 
   React.useEffect(() => {
     if (open) setYear(initialYear);
@@ -114,7 +115,7 @@ export const AnnualSummaryDialog = React.memo(function AnnualSummaryDialog({
                   );
                 })}
               </div>
-              <YearlyRecapCard recap={recap} language={language} />
+              {showRecap && <YearlyRecapCard recap={recap} language={language} />}
             </div>
             <Button
               type="button"

@@ -19,6 +19,9 @@ export interface YearlyWeekStats {
   completedTasks: number;
 }
 
+export const shouldShowYearlyRecap = (year: number, date = new Date()): boolean =>
+  date.getMonth() === 11 && date.getFullYear() === year;
+
 export const getYearlyWeekStats = (plans: Plan[], year: number): Map<string, YearlyWeekStats> => {
   const statsByWeek = new Map<string, YearlyWeekStats>();
 

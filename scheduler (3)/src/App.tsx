@@ -3619,6 +3619,11 @@ function PlannerApp() {
         return;
       }
 
+      const hasMountedPopup = Boolean(document.querySelector(
+        '[data-slot="dialog-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]'
+      ));
+      if (hasOpenPopup || hasMountedPopup) return;
+
       // Left arrow = previous week, Right arrow = next week
       if (e.key === 'ArrowLeft') {
         e.preventDefault();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { getYearlyRecap, getYearlyWeekStats } from './yearlyRecap';
+import { getYearlyRecap, getYearlyWeekStats, shouldShowYearlyRecap } from './yearlyRecap';
 import type { Plan } from '../types';
 
 const makePlan = (id: string, date: string, color: Plan['color'], isSkipped = false): Plan => ({
@@ -44,6 +44,12 @@ test('returns a positive empty-year recap without inventing achievements', () =>
   assert.equal(recap.longestStreak, 0);
   assert.equal(recap.bestMonth, null);
   assert.equal(recap.bestMonthTasks, 0);
+});
+
+test('shows the recap only in December for the current year', () => {
+  assert.equal(shouldShowYearlyRecap(2026, new Date(2026, 11, 15)), true);
+  assert.equal(shouldShowYearlyRecap(2025, new Date(2026, 11, 15)), false);
+  assert.equal(shouldShowYearlyRecap(2026, new Date(2026, 10, 30)), false);
 });
 
 test('groups yearly week totals in one pass and excludes skipped tasks', () => {
