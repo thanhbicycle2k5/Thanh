@@ -304,6 +304,7 @@ const ScheduleCell = React.memo(function ScheduleCell({
     >
       {plan ? (
         <div
+          data-schedule-plan
           className={cn("w-full h-full p-1.5 text-[10px] md:text-xs font-bold flex flex-col items-center justify-center text-center relative leading-tight gap-0.5 cursor-grab touch-pan-x touch-pan-y select-none", showTaskTimes && "pt-4 pb-4", isDragging && "cursor-grabbing opacity-60")}
           onPointerDown={(e) => handlePlanPointerDown(plan, e)}
           onPointerMove={handlePlanPointerMove}
@@ -441,55 +442,59 @@ function ScheduleGridComponent({
       return 'hourly';
     }
   });
-  const [isScheduleModeVisible, setIsScheduleModeVisible] = React.useState(true);
+  const [isScheduleModeVisible, setIsScheduleModeVisible] = React.useState(() => window.innerWidth >= 768);
+  const scheduleGridRef = React.useRef<HTMLDivElement>(null);
   const [currentTime, setCurrentTime] = React.useState(() => new Date());
 
   React.useEffect(() => {
-    const mainScrollContainer = document.getElementById('main-scroll-container');
-    if (!mainScrollContainer) return;
+    const scheduleGrid = scheduleGridRef.current;
+    if (!scheduleGrid) return;
 
-    let previousScrollTop = mainScrollContainer.scrollTop;
-    let scrollDirection = 0;
-    let accumulatedScroll = 0;
-    let modeVisible = true;
-    const handleScroll = () => {
-      const currentScrollTop = mainScrollContainer.scrollTop;
-      if (window.innerWidth >= 768 || currentScrollTop <= 8) {
-        modeVisible = true;
-        accumulatedScroll = 0;
-        scrollDirection = 0;
-        setIsScheduleModeVisible(true);
-      } else {
-        const scrollDelta = currentScrollTop - previousScrollTop;
-        const nextDirection = Math.sign(scrollDelta);
-        if (nextDirection !== 0) {
-          if (nextDirection !== scrollDirection) accumulatedScroll = 0;
-          scrollDirection = nextDirection;
-          accumulatedScroll += Math.abs(scrollDelta);
-
-          if (nextDirection > 0 && accumulatedScroll >= 12 && modeVisible) {
-            modeVisible = false;
-            setIsScheduleModeVisible(false);
-            accumulatedScroll = 0;
-          }
-        }
+    let touchStart: { x: number; y: number } | null = null;
+    const handleTouchStart = (event: TouchEvent) => {
+      if (window.innerWidth >= 768 || event.touches.length !== 1) {
+        touchStart = null;
+        return;
       }
-      previousScrollTop = currentScrollTop;
+
+      const target = event.target;
+      if (
+        !(target instanceof Element)
+        || target.closest('button, a, input, textarea, select, [role="button"], [data-schedule-plan], [data-schedule-mode-controls]')
+      ) {
+        touchStart = null;
+        return;
+      }
+
+      const touch = event.touches[0];
+      touchStart = { x: touch.clientX, y: touch.clientY };
+    };
+    const handleTouchEnd = (event: TouchEvent) => {
+      if (!touchStart) return;
+      const touch = event.changedTouches[0];
+      const deltaX = Math.abs(touch.clientX - touchStart.x);
+      const deltaY = touch.clientY - touchStart.y;
+      touchStart = null;
+
+      if (deltaY >= 18 && deltaY > deltaX) {
+        setIsScheduleModeVisible((visible) => !visible);
+      }
+    };
+    const handleTouchCancel = () => {
+      touchStart = null;
     };
     const handleResize = () => {
-      previousScrollTop = mainScrollContainer.scrollTop;
-      accumulatedScroll = 0;
-      scrollDirection = 0;
-      if (window.innerWidth >= 768) {
-        modeVisible = true;
-        setIsScheduleModeVisible(true);
-      }
+      setIsScheduleModeVisible(window.innerWidth >= 768);
     };
 
-    mainScrollContainer.addEventListener('scroll', handleScroll, { passive: true });
+    scheduleGrid.addEventListener('touchstart', handleTouchStart, { passive: true });
+    scheduleGrid.addEventListener('touchend', handleTouchEnd, { passive: true });
+    scheduleGrid.addEventListener('touchcancel', handleTouchCancel, { passive: true });
     window.addEventListener('resize', handleResize);
     return () => {
-      mainScrollContainer.removeEventListener('scroll', handleScroll);
+      scheduleGrid.removeEventListener('touchstart', handleTouchStart);
+      scheduleGrid.removeEventListener('touchend', handleTouchEnd);
+      scheduleGrid.removeEventListener('touchcancel', handleTouchCancel);
       window.removeEventListener('resize', handleResize);
     };
   }, []);
@@ -1591,6 +1596,7 @@ function ScheduleGridComponent({
     <div
       data-schedule-grid
       data-theme={theme}
+      ref={scheduleGridRef}
       className="schedule-grid relative w-full rounded-none border transition-colors border-border"
       style={{ backgroundColor: 'transparent' }}
     >
@@ -1600,6 +1606,7 @@ function ScheduleGridComponent({
         <div
           aria-hidden={!isScheduleModeVisible}
           inert={!isScheduleModeVisible}
+          data-schedule-mode-controls
           className={cn(
             "flex flex-wrap items-center justify-between gap-2 border-b border-border px-2 py-1.5 transition-[max-height,opacity,padding] duration-150 ease-in-out md:absolute md:-top-20 md:right-0 md:z-[71] md:w-max md:max-w-full md:flex-nowrap md:rounded-md md:border md:bg-card/95 md:px-2 md:py-1.5 md:shadow-sm md:max-h-none md:opacity-100",
             isScheduleModeVisible
@@ -1733,6 +1740,7 @@ function ScheduleGridComponent({
                         return (
                           <div
                             key={plan.id}
+                            data-schedule-plan
                             className={cn(
                               "group absolute z-10 flex cursor-grab touch-pan-x touch-pan-y select-none flex-col overflow-hidden rounded-sm border border-black/15 p-1 text-[9px] font-bold leading-tight shadow-sm md:text-[10px]",
                               COLOR_MAP[plan.color],
