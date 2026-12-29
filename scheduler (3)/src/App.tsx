@@ -426,6 +426,7 @@ function PlannerApp() {
   const [plans, setPlans] = React.useState<Plan[]>(() => storage.getPlans());
   const [weekMetas, setWeekMetas] = React.useState<Record<string, any>>(() => storage.getWeekMetas());
   const [isSummaryOpen, setIsSummaryOpen] = React.useState(false);
+  const [summaryYear, setSummaryYear] = React.useState(() => getISOWeekYear(new Date()));
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [quickTaskEditEnabled, setQuickTaskEditEnabled] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -3506,9 +3507,8 @@ function PlannerApp() {
     return Array.from({ length: 21 }, (_, i) => addWeeks(today, i - 10));
   }, []);
   const summaryWeekGroups = React.useMemo(() => {
-    const year = getISOWeekYear(selectedWeekStart);
-    const firstWeek = startOfWeek(new Date(year, 0, 4), { weekStartsOn: 1 });
-    const lastWeek = startOfWeek(new Date(year, 11, 28), { weekStartsOn: 1 });
+    const firstWeek = startOfWeek(new Date(summaryYear, 0, 4), { weekStartsOn: 1 });
+    const lastWeek = startOfWeek(new Date(summaryYear, 11, 28), { weekStartsOn: 1 });
     const weeks = Array.from({ length: getISOWeek(lastWeek) }, (_, index) => addWeeks(firstWeek, index));
     return weeks.reduce<Array<{ year: number; weeks: Date[] }>>((groups, week) => {
       const year = getISOWeekYear(week);
@@ -3520,7 +3520,7 @@ function PlannerApp() {
       }
       return groups;
     }, []);
-  }, [selectedWeekStart]);
+  }, [summaryYear]);
 
   // Determine cat mood based on current state
   const getCatMood = React.useCallback((): CatMood => {
@@ -3725,7 +3725,10 @@ function PlannerApp() {
         <motion.button
           type="button"
           className="flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => setIsSummaryOpen(true)}
+          onClick={() => {
+            setSummaryYear(getISOWeekYear(selectedWeekStart));
+            setIsSummaryOpen(true);
+          }}
           whileTap={{ scale: 0.96, y: 1 }}
           transition={{ type: 'spring', stiffness: 500, damping: 24 }}
           aria-label={`${t('weekOf')} ${getISOWeek(selectedWeekStart)}, ${t('yearLabel', { year: String(getISOWeekYear(selectedWeekStart)) })}`}
@@ -5555,7 +5558,19 @@ function PlannerApp() {
           <DialogHeader className="pr-10">
             <DialogTitle>{t('summaryYear')}</DialogTitle>
           </DialogHeader>
-          <div className="min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+          <div className="relative min-h-0 overflow-hidden">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="absolute left-0 top-1/2 z-10 h-9 w-9 -translate-y-1/2 bg-card/90 shadow"
+              aria-label={t('previousYear')}
+              title={t('previousYear')}
+              onClick={() => setSummaryYear((year) => year - 1)}
+            >
+              <ChevronLeft className="h-5 w-5" />
+            </Button>
+            <div className="h-full min-h-0 overflow-y-auto overscroll-contain px-10 [-webkit-overflow-scrolling:touch]">
             {summaryWeekGroups.map(({ year, weeks }) => (
               <section key={year} className="mb-4 last:mb-0">
                 <h3 className="mb-2 text-sm font-bold text-muted-foreground">{t('yearLabel', { year: String(year) })}</h3>
@@ -5593,6 +5608,18 @@ function PlannerApp() {
                 </div>
               </section>
             ))}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="absolute right-0 top-1/2 z-10 h-9 w-9 -translate-y-1/2 bg-card/90 shadow"
+              aria-label={t('nextYear')}
+              title={t('nextYear')}
+              onClick={() => setSummaryYear((year) => year + 1)}
+            >
+              <ChevronRight className="h-5 w-5" />
+            </Button>
           </div>
         </DialogContent>}
       </Dialog>
