@@ -2206,7 +2206,7 @@ function PlannerApp() {
              }
            } catch (e) {
              console.error("Failed to sync/migrate data:", e);
-             toast.error(t('loginFailed'));
+             toast.error(t('syncError'));
              setSyncing(false);
              const fallbackPlans = localPlansForUid.length > 0 ? localPlansForUid : (plansRef.current.length > 0 ? plansRef.current : anonymousPlans);
              const fallbackMetas = Object.keys(localMetasForUid).length > 0 ? localMetasForUid : (Object.keys(weekMetasRef.current).length > 0 ? weekMetasRef.current : anonymousWeekMetas);
