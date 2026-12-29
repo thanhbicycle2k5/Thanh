@@ -136,6 +136,7 @@ async function copyText(text: string) {
 }
 
 const TASK_CLIPBOARD_TYPE = 'application/x-task2goal-task';
+let recentlyCopiedTask: CopiedTask | null = null;
 
 async function copyPlan(plan: Plan) {
   const text = getTaskClipboardText(plan);
@@ -156,12 +157,14 @@ async function copyPlan(plan: Plan) {
           [TASK_CLIPBOARD_TYPE]: new Blob([JSON.stringify(payload)], { type: TASK_CLIPBOARD_TYPE }),
         }),
       ]);
+      recentlyCopiedTask = payload;
       return;
     } catch {
     }
   }
 
   await copyText(text);
+  recentlyCopiedTask = payload;
 }
 
 async function readCopiedTask() {
@@ -180,12 +183,13 @@ async function readCopiedTask() {
 
   if (navigator.clipboard?.readText) {
     try {
-      return parsePlainTask(await navigator.clipboard.readText());
+      const task = parsePlainTask(await navigator.clipboard.readText());
+      if (task) return task;
     } catch {
     }
   }
 
-  return null;
+  return recentlyCopiedTask;
 }
 
 async function shareLinkOrCopy(url: string) {
