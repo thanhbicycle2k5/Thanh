@@ -258,6 +258,28 @@ const PLAN_CONTENT_FIELDS = [
   'deletedAt',
 ] as const satisfies readonly (keyof Plan)[];
 
+export const getUnconfirmedLocalPlans = (localPlans: Plan[], cloudPlans: Plan[]): Plan[] => {
+  const cloudPlansById = new Map(cloudPlans.map((plan) => [plan.id, plan]));
+
+  return localPlans.filter((localPlan) => {
+    if (localPlan.syncStatus !== 'pending' || localPlan.serverUpdatedAt) return false;
+
+    const cloudPlan = cloudPlansById.get(localPlan.id);
+    if (!cloudPlan) return true;
+
+    const contentChanged = PLAN_CONTENT_FIELDS.some(
+      (field) => JSON.stringify(localPlan[field]) !== JSON.stringify(cloudPlan[field])
+    );
+    if (!contentChanged) return false;
+
+    const localVersion = localPlan.version ?? 0;
+    const cloudVersion = cloudPlan.version ?? 0;
+    const localUpdatedAt = new Date(localPlan.updatedAt ?? 0).getTime();
+    const cloudUpdatedAt = new Date(cloudPlan.updatedAt ?? 0).getTime();
+    return localVersion > cloudVersion || localUpdatedAt > cloudUpdatedAt;
+  });
+};
+
 export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: Plan): Plan => {
   const merged = { ...latestPlan };
   const updatedTimestamp = getPlanSyncTimestamp(updatedPlan);

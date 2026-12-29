@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
-import { clearQueuedOperation, enqueueSyncOperation, flushSyncQueue, getPendingPlanSyncOperations, markPlanForSync, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
+import { clearQueuedOperation, enqueueSyncOperation, flushSyncQueue, getPendingPlanSyncOperations, getUnconfirmedLocalPlans, markPlanForSync, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
 import { calculateStreak, getCompletedDayKeys } from './streak';
 import { Plan } from '../types';
 
@@ -358,6 +358,59 @@ test('local edits clear the previous server timestamp', () => {
 
   assert.equal(edited.serverUpdatedAt, undefined);
   assert.equal(edited.title, 'Edited task');
+});
+
+test('unconfirmed local tasks are selected for recovery without overriding newer cloud tasks', () => {
+  const localOnly: Plan = {
+    id: 'local-only',
+    title: 'Local-only task',
+    date: '2026-12-20',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    syncStatus: 'pending',
+    version: 1,
+  };
+  const cloudBase: Plan = {
+    ...localOnly,
+    id: 'updated-locally',
+    title: 'Cloud title',
+    syncStatus: 'synced',
+    version: 2,
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    serverUpdatedAt: '2026-12-20T10:00:00.000Z',
+  };
+  const localUpdate: Plan = {
+    ...cloudBase,
+    title: 'Local update',
+    syncStatus: 'pending',
+    version: 3,
+    updatedAt: '2026-12-20T09:00:00.000Z',
+    serverUpdatedAt: undefined,
+  };
+  const staleLocal: Plan = {
+    ...cloudBase,
+    id: 'newer-in-cloud',
+    title: 'Stale local title',
+    syncStatus: 'pending',
+    version: 1,
+    updatedAt: '2026-12-20T08:00:00.000Z',
+    serverUpdatedAt: undefined,
+  };
+  const newerCloud: Plan = {
+    ...cloudBase,
+    id: 'newer-in-cloud',
+    title: 'Newer cloud title',
+    version: 2,
+    updatedAt: '2026-12-20T11:00:00.000Z',
+  };
+
+  const unconfirmed = getUnconfirmedLocalPlans(
+    [localOnly, localUpdate, staleLocal, { ...localUpdate, id: 'already-synced', serverUpdatedAt: '2026-12-20T12:00:00.000Z' }],
+    [cloudBase, newerCloud],
+  );
+
+  assert.deepEqual(unconfirmed.map((plan) => plan.id), ['local-only', 'updated-locally']);
 });
 
 test('local edit wins even when its device clock is behind server time', () => {

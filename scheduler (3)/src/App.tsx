@@ -18,7 +18,7 @@ import {
 import { enUS, vi } from 'date-fns/locale';
 import { Plan, NotificationSound, WeekTransitionEffect, MusicPlaybackMode, MusicTrack, AIProvider, LocalAIModel } from './types';
 import { storage, normalizeSettings, defaultSettings, mergeSettingsForSync, getSettingsTimestamp } from './lib/storage';
-import { mergePlans, reconcilePlans, undoLatestPlanChanges, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations, getPendingPlanSyncOperations } from './lib/sync';
+import { mergePlans, reconcilePlans, undoLatestPlanChanges, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations, getPendingPlanSyncOperations, getUnconfirmedLocalPlans } from './lib/sync';
 import { auth, db, signInWithGoogle, signOutUser, clearAuthState, onAuthChanged, cloudStorage, subscribePlans, subscribeSettings, subscribeWeekMetas, getWeeklyLeaderboardEntries, getLeaderboardEntry, saveLeaderboardEntry, subscribeSharedScheduleLinks, updateSharedScheduleOwnerLabel, settleRedirectAuth, createSharedSchedule, deleteSharedSchedule, deleteExpiredSharedSchedules, SharedScheduleLink } from './lib/firebase';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import { PRESET_TRACKS } from './lib/musicTracks';
@@ -140,6 +140,34 @@ const LazyQuizGame = React.lazy(() => import('./components/QuizGame').then(({ Qu
 const LazyCosmicJourney = React.lazy(() => import('./components/CosmicJourney').then(({ CosmicJourney }) => ({ default: CosmicJourney })));
 const CAT_APP_VISITED_KEY = 'scheduly_cat_app_visited_v1';
 const CAT_LAST_GREETING_AT_KEY = 'scheduly_cat_last_greeting_at_v1';
+
+const uploadUnconfirmedLocalPlans = async (uid: string, localPlans: Plan[], cloudPlans: Plan[]): Promise<Plan[]> => {
+  const pendingPlanIds = new Set(getPendingPlanSyncOperations(uid).map((operation) => operation.planId));
+  const plansToUpload = getUnconfirmedLocalPlans(localPlans, cloudPlans)
+    .filter((plan) => !pendingPlanIds.has(plan.id));
+  const cloudPlansById = new Map(cloudPlans.map((plan) => [plan.id, plan]));
+  const savedPlans: Plan[] = [];
+
+  for (const plan of plansToUpload) {
+    const basePlan = cloudPlansById.get(plan.id);
+    const operationId = enqueueSyncOperation(uid, basePlan ? 'update' : 'create', plan, undefined, basePlan);
+    storage.setPendingSync(uid, 'plans', true);
+    const savedPlan = await cloudStorage.savePlan(uid, plan, basePlan);
+    clearQueuedOperation(uid, operationId);
+    savedPlans.push(savedPlan);
+  }
+
+  if (plansToUpload.length > 0) {
+    storage.setPendingSync(uid, 'plans', hasQueuedOperations(uid));
+  }
+
+  if (savedPlans.length === 0) return cloudPlans;
+  const savedPlansById = new Map(savedPlans.map((plan) => [plan.id, plan]));
+  return [
+    ...cloudPlans.filter((plan) => !savedPlansById.has(plan.id)),
+    ...savedPlans,
+  ];
+};
 
 function WeekNoteEditor({ weekStart, initialNote, theme, placeholder, surfaceColor, onSave, btnSaveText, btnSavedText }: {
   weekStart: Date;
@@ -1699,25 +1727,35 @@ function PlannerApp() {
     const pendingSettings = storage.hasPendingSyncFor(uid, 'settings');
 
     if (!pendingPlans && !pendingWeekMeta && !pendingSettings) {
-      const [cloudPlans, cloudMetas, cloudSettings] = await Promise.all([
-        cloudStorage.getPlans(uid).catch(() => [] as Plan[]),
-        cloudStorage.getWeekMetas(uid).catch(() => ({})),
-        cloudStorage.getSettings(uid).catch(() => ({})),
-      ]);
+      try {
+        const [cloudPlans, cloudMetas, cloudSettings] = await Promise.all([
+          cloudStorage.getPlans(uid),
+          cloudStorage.getWeekMetas(uid),
+          cloudStorage.getSettings(uid),
+        ]);
 
-      const localPlans = storage.getPlans(uid);
-      const mergedPlans = reconcilePlans(localPlans, cloudPlans);
-      const mergedMetas = { ...cloudMetas, ...storage.getWeekMetas(uid) };
-      const localSettings = storage.getSettings(uid);
-      const mergedSettings = mergeSettingsForSync(localSettings, cloudSettings);
+        const localPlans = storage.getPlans(uid);
+        const cloudPlansWithLocalRecovery = await uploadUnconfirmedLocalPlans(uid, localPlans, cloudPlans);
+        const mergedPlans = reconcilePlans(
+          localPlans,
+          cloudPlansWithLocalRecovery,
+          getPendingPlanSyncOperations(uid),
+        );
+        const mergedMetas = { ...cloudMetas, ...storage.getWeekMetas(uid) };
+        const localSettings = storage.getSettings(uid);
+        const mergedSettings = mergeSettingsForSync(localSettings, cloudSettings);
 
-      plansRef.current = mergedPlans;
-      setPlans(mergedPlans);
-      setWeekMetas(mergedMetas);
-      setSettings(mergedSettings);
-      storage.savePlans(mergedPlans, uid, false);
-      storage.saveSettings(mergedSettings, uid, false);
-      syncInFlightRef.current = false;
+        plansRef.current = mergedPlans;
+        setPlans(mergedPlans);
+        setWeekMetas(mergedMetas);
+        setSettings(mergedSettings);
+        storage.savePlans(mergedPlans, uid, false);
+        storage.saveSettings(mergedSettings, uid, false);
+      } catch (error) {
+        console.warn('Cloud refresh failed; keeping local data:', error);
+      } finally {
+        syncInFlightRef.current = false;
+      }
       return;
     }
 
@@ -1742,16 +1780,17 @@ function PlannerApp() {
         Promise.resolve(storage.getPlans(uid)),
         Promise.resolve(storage.getWeekMetas(uid)),
         Promise.resolve(storage.getSettings(uid)),
-        cloudStorage.getPlans(uid).catch(() => [] as Plan[]),
-        cloudStorage.getWeekMetas(uid).catch(() => ({})),
-        cloudStorage.getSettings(uid).catch(() => ({})),
+        cloudStorage.getPlans(uid),
+        cloudStorage.getWeekMetas(uid),
+        cloudStorage.getSettings(uid),
       ]);
 
-      const mergedPlans = reconcilePlans(localPlans, cloudPlans, getPendingPlanSyncOperations(uid));
+      const cloudPlansWithLocalRecovery = await uploadUnconfirmedLocalPlans(uid, localPlans, cloudPlans);
+      const mergedPlans = reconcilePlans(localPlans, cloudPlansWithLocalRecovery, getPendingPlanSyncOperations(uid));
       const mergedMetas = { ...cloudMetas, ...localMetas };
       const mergedSettings = mergeSettingsForSync(localSettings, cloudSettings);
 
-      const cloudPlansById = new Map(cloudPlans.map((plan) => [plan.id, plan]));
+      const cloudPlansById = new Map(cloudPlansWithLocalRecovery.map((plan) => [plan.id, plan]));
       const plansToUpload = mergedPlans.filter((plan) => {
         const cloudPlan = cloudPlansById.get(plan.id);
         if (!cloudPlan) return true;
@@ -2115,6 +2154,13 @@ function PlannerApp() {
                  toast.success(t('dataSynced'));
                }
              }
+             const cloudPlansForInitialState = cloudPlans.length === 0
+               ? cloudPlans
+               : await uploadUnconfirmedLocalPlans(
+                 firebaseUser.uid,
+                 storage.getPlans(firebaseUser.uid),
+                 cloudPlans,
+               );
 
              if (Object.keys(cloudWeekMetas).length === 0) {
                const metasToMigrate = Object.keys(localMetasForUid).length > 0 ? localMetasForUid : anonymousWeekMetas;
@@ -2135,7 +2181,7 @@ function PlannerApp() {
              const localInitialPlans = storedPlans.length > 0 ? storedPlans : currentPlansFallback;
              const initialPlans = cloudPlans.length === 0
                ? mergePlans([], localInitialPlans)
-               : reconcilePlans(localInitialPlans, cloudPlans, getPendingPlanSyncOperations(firebaseUser.uid));
+               : reconcilePlans(localInitialPlans, cloudPlansForInitialState, getPendingPlanSyncOperations(firebaseUser.uid));
              plansRef.current = initialPlans;
              setPlans(initialPlans);
 
