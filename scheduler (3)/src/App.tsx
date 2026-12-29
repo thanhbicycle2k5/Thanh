@@ -34,6 +34,7 @@ import { requestUniversalNotificationPermission, registerNotificationWorker, can
 import { CLOCK_TIMER_ID, getAlarmOccurrenceKey, isAlarmDueAt } from './lib/alarms';
 import { User } from 'firebase/auth';
 import { ScheduleGrid } from './components/ScheduleGrid';
+import { AnnualSummaryDialog } from './components/AnnualSummaryDialog';
 import { QuickNoteEditor } from './components/QuickNoteEditor';
 import { SharedScheduleView } from './components/SharedScheduleView';
 import { Toaster, toast } from 'sonner';
@@ -426,7 +427,6 @@ function PlannerApp() {
   const [plans, setPlans] = React.useState<Plan[]>(() => storage.getPlans());
   const [weekMetas, setWeekMetas] = React.useState<Record<string, any>>(() => storage.getWeekMetas());
   const [isSummaryOpen, setIsSummaryOpen] = React.useState(false);
-  const [summaryYear, setSummaryYear] = React.useState(() => getISOWeekYear(new Date()));
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [quickTaskEditEnabled, setQuickTaskEditEnabled] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -3506,21 +3506,6 @@ function PlannerApp() {
     const today = startOfWeek(new Date(), { weekStartsOn: 1 });
     return Array.from({ length: 21 }, (_, i) => addWeeks(today, i - 10));
   }, []);
-  const summaryWeekGroups = React.useMemo(() => {
-    const firstWeek = startOfWeek(new Date(summaryYear, 0, 4), { weekStartsOn: 1 });
-    const lastWeek = startOfWeek(new Date(summaryYear, 11, 28), { weekStartsOn: 1 });
-    const weeks = Array.from({ length: getISOWeek(lastWeek) }, (_, index) => addWeeks(firstWeek, index));
-    return weeks.reduce<Array<{ year: number; weeks: Date[] }>>((groups, week) => {
-      const year = getISOWeekYear(week);
-      const currentGroup = groups[groups.length - 1];
-      if (currentGroup?.year === year) {
-        currentGroup.weeks.push(week);
-      } else {
-        groups.push({ year, weeks: [week] });
-      }
-      return groups;
-    }, []);
-  }, [summaryYear]);
 
   // Determine cat mood based on current state
   const getCatMood = React.useCallback((): CatMood => {
@@ -3719,16 +3704,17 @@ function PlannerApp() {
   const boardSurfaceColor = `color-mix(in srgb, var(--card) ${Math.max(2, visibleBoardOpacity * 100)}%, transparent)`;
   const noteSurfaceColor = settingsState.theme === 'dark' ? 'var(--card)' : '#f5f5f5';
   const isCurrentWeek = isSameWeek(selectedWeekStart, new Date(), { weekStartsOn: 1 });
+  const handleSelectSummaryWeek = React.useCallback((weekStart: Date) => {
+    setSelectedWeekStart(weekStart);
+    setIsSummaryOpen(false);
+  }, []);
   const weekSummaryContent = (
     <div className="w-fit rounded-xl border border-border bg-card px-3 py-2 shadow-sm">
       <div className="flex items-center justify-between gap-1">
         <motion.button
           type="button"
           className="flex min-w-0 cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => {
-            setSummaryYear(getISOWeekYear(selectedWeekStart));
-            setIsSummaryOpen(true);
-          }}
+          onClick={() => setIsSummaryOpen(true)}
           whileTap={{ scale: 0.96, y: 1 }}
           transition={{ type: 'spring', stiffness: 500, damping: 24 }}
           aria-label={`${t('weekOf')} ${getISOWeek(selectedWeekStart)}, ${t('yearLabel', { year: String(getISOWeekYear(selectedWeekStart)) })}`}
@@ -5553,76 +5539,17 @@ function PlannerApp() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={isSummaryOpen} onOpenChange={setIsSummaryOpen}>
-        {isSummaryOpen && <DialogContent allowTouchScroll className="max-w-4xl max-h-[min(80vh,calc(100dvh-2rem))] min-h-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden bg-card dark:bg-card">
-          <DialogHeader className="pr-10">
-            <DialogTitle>{t('summaryYear')}</DialogTitle>
-          </DialogHeader>
-          <div className="relative min-h-0 overflow-hidden">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="absolute left-0 top-1/2 z-10 h-9 w-9 -translate-y-1/2 bg-card/90 shadow"
-              aria-label={t('previousYear')}
-              title={t('previousYear')}
-              onClick={() => setSummaryYear((year) => year - 1)}
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </Button>
-            <div className="h-full min-h-0 overflow-y-auto overscroll-contain px-10 [-webkit-overflow-scrolling:touch]">
-            {summaryWeekGroups.map(({ year, weeks }) => (
-              <section key={year} className="mb-4 last:mb-0">
-                <h3 className="mb-2 text-sm font-bold text-muted-foreground">{t('yearLabel', { year: String(year) })}</h3>
-                <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:grid-cols-6">
-            {weeks.map((ws) => {
-              const weekPlans = plans.filter(p => isSameWeek(new Date(p.date), ws, { weekStartsOn: 1 }));
-              const countableWeekPlans = weekPlans.filter((plan) => !plan.isSkipped);
-              const completed = countableWeekPlans.filter(p => p.color === 'green').length;
-              const total = countableWeekPlans.length;
-              const ratio = total > 0 ? (completed / total) : 0;
-              
-              return (
-                    <div 
-                  key={format(ws, 'yyyy-MM-dd')}
-                    className={cn(
-                      "p-2 rounded border border-border text-center transition-all cursor-pointer hover:scale-105",
-                      isSameWeek(ws, new Date(), { weekStartsOn: 1 }) ? "ring-2 ring-[#107C41]" : "",
-                    )}
-                    style={{ backgroundColor: noteSurfaceColor }}
-                  onClick={() => { setSelectedWeekStart(ws); setIsSummaryOpen(false); }}
-                >
-                  <p className="text-[10px] font-bold opacity-50 uppercase">{t('week')} {getISOWeek(ws)}</p>
-                  <div className="my-1 flex justify-center">
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black relative overflow-hidden" 
-                         style={{ background: `conic-gradient(#107C41 ${ratio * 360}deg, var(--chart-track) 0deg)` }}>
-                      <div className="w-6 h-6 rounded-full flex items-center justify-center z-10" style={{ backgroundColor: noteSurfaceColor }}>
-                        {Math.round(ratio * 100)}%
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-[9px] opacity-40">{format(ws, 'd/M')}</p>
-                </div>
-              );
-            })}
-                </div>
-              </section>
-            ))}
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="absolute right-0 top-1/2 z-10 h-9 w-9 -translate-y-1/2 bg-card/90 shadow"
-              aria-label={t('nextYear')}
-              title={t('nextYear')}
-              onClick={() => setSummaryYear((year) => year + 1)}
-            >
-              <ChevronRight className="h-5 w-5" />
-            </Button>
-          </div>
-        </DialogContent>}
-      </Dialog>
+      {isSummaryOpen && (
+        <AnnualSummaryDialog
+          open={isSummaryOpen}
+          initialYear={getISOWeekYear(selectedWeekStart)}
+          plans={plans}
+          language={settingsState.language}
+          noteSurfaceColor={noteSurfaceColor}
+          onOpenChange={setIsSummaryOpen}
+          onSelectWeek={handleSelectSummaryWeek}
+        />
+      )}
       {isCosmicOpen && (
         <React.Suspense fallback={<div className="fixed inset-0 z-[200] grid place-items-center bg-[#030615] text-sm text-cyan-100">{settingsState.language === 'vi' ? 'Đang mở vũ trụ...' : 'Opening universe...'}</div>}>
           <LazyCosmicJourney
