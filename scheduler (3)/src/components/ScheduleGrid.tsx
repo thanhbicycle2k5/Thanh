@@ -2050,13 +2050,19 @@ function ScheduleGridComponent({
                   {t('endTime')}
                 </Label>
                 <div className="flex items-center gap-1">
-                  <Select value={String(newDuration)} onValueChange={(v) => setNewDuration(Number(v))}>
+                  <Select
+                    value={String((editingPlan?.startHour ?? 0) + newDuration)}
+                    onValueChange={(v) => setNewDuration(Number(v) - (editingPlan?.startHour ?? 0))}
+                  >
                     <SelectTrigger aria-label={t('endTime')} className="h-10 min-w-0 flex-1 bg-muted/50 px-2 border-border">
                       <SelectValue>{formatPlanTime((editingPlan?.startHour ?? 0) + newDuration, 0).slice(0, 2)}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {Array.from({ length: editingPlan ? maxDuration(editingPlan.startHour) : 8 }, (_, i) => i + 1).map((hours) => (
-                        <SelectItem key={hours} value={String(hours)}>
+                        <SelectItem
+                          key={hours}
+                          value={String((editingPlan?.startHour ?? 0) + hours)}
+                        >
                           {formatPlanTime((editingPlan?.startHour ?? 0) + hours, 0).slice(0, 2)}
                         </SelectItem>
                       ))}
