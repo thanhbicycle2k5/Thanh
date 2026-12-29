@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
-import { flushSyncQueue, markPlanForSync, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
+import { clearQueuedOperation, enqueueSyncOperation, flushSyncQueue, getPendingPlanSyncOperations, markPlanForSync, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
 import { calculateStreak, getCompletedDayKeys } from './streak';
 import { Plan } from '../types';
 
@@ -811,7 +811,47 @@ test('completed task status stays green when another device sends a stale or new
   assert.equal(mergedNewerUpdate.updatedAt, newerQueuedUpdate.updatedAt);
 });
 
-test('flushing a queued update preserves its original timestamp', async () => {
+test('clearing an older sync request keeps a newer edit for the same task', () => {
+  const values = new Map<string, string>();
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+      },
+    },
+  });
+
+  const plan: Plan = {
+    id: 'concurrent-update',
+    title: 'Original edit',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+  };
+
+  try {
+    const olderOperationId = enqueueSyncOperation('user', 'update', plan);
+    enqueueSyncOperation('user', 'update', { ...plan, title: 'Newer edit' });
+    clearQueuedOperation('user', olderOperationId);
+
+    const remaining = getPendingPlanSyncOperations('user');
+    assert.equal(remaining.length, 1);
+    assert.notEqual(remaining[0].id, olderOperationId);
+    assert.equal(remaining[0].plan?.title, 'Newer edit');
+  } finally {
+    if (previousWindow) {
+      Object.defineProperty(globalThis, 'window', previousWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
+});
+
+test('flushing a queued update preserves its timestamp and newer queued edits', async () => {
   const values = new Map<string, string>();
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', {
@@ -856,9 +896,13 @@ test('flushing a queued update preserves its original timestamp', async () => {
     let savedPlan: Plan | undefined;
     await flushSyncQueue('user', async (plan) => {
       savedPlan = plan;
+      enqueueSyncOperation('user', 'update', { ...plan, title: 'Newer edit' }, undefined, basePlan);
     }, async () => undefined);
 
     assert.equal(savedPlan?.updatedAt, queuedPlan.updatedAt);
+    const remaining = getPendingPlanSyncOperations('user');
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].plan?.title, 'Newer edit');
   } finally {
     if (previousWindow) {
       Object.defineProperty(globalThis, 'window', previousWindow);

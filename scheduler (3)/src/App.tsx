@@ -3119,25 +3119,27 @@ function PlannerApp() {
           ...undoChanges.plansToSave.map(({ plan, basePlan }) => ({ type: 'save' as const, plan, basePlan })),
           ...undoChanges.planIdsToDelete.map((id) => ({ type: 'delete' as const, id })),
         ];
-        operations.forEach((operation) => {
+        const queuedOperationIds = operations.map((operation) => {
           if (operation.type === 'save') {
-            enqueueSyncOperation(activeUid, 'update', operation.plan, undefined, operation.basePlan);
-          } else {
-            enqueueSyncOperation(activeUid, 'delete', currentPlansById.get(operation.id), operation.id);
+            return enqueueSyncOperation(activeUid, 'update', operation.plan, undefined, operation.basePlan);
           }
+          return enqueueSyncOperation(activeUid, 'delete', currentPlansById.get(operation.id), operation.id);
         });
         storage.setPendingSync(activeUid, 'plans', true);
 
         for (let index = 0; index < operations.length; index += 20) {
           const batch = operations.slice(index, index + 20);
-          await Promise.all(batch.map(async (operation) => {
+          await Promise.all(batch.map(async (operation, batchIndex) => {
             try {
               if (operation.type === 'save') {
                 await cloudStorage.savePlan(activeUid, operation.plan, operation.basePlan);
               } else {
                 await cloudStorage.deletePlan(activeUid, operation.id);
               }
-              clearQueuedOperation(activeUid, operation.type === 'save' ? operation.plan.id : operation.id);
+              clearQueuedOperation(
+                activeUid,
+                queuedOperationIds[index + batchIndex],
+              );
             } catch (error) {
               hasSyncError = true;
               if (operation.type === 'save') {
@@ -3251,12 +3253,12 @@ function PlannerApp() {
     storage.savePlans(mergedPlans, activeUid, false);
 
     if (activeUid) {
-      enqueueSyncOperation(activeUid, 'update', normalized, undefined, oldPlan);
+      const queuedOperationId = enqueueSyncOperation(activeUid, 'update', normalized, undefined, oldPlan);
       storage.setPendingSync(activeUid, 'plans', true);
       if (isOnline) {
         try {
           const savedPlan = await cloudStorage.savePlan(activeUid, normalized, oldPlan);
-          clearQueuedOperation(activeUid, normalized.id);
+          clearQueuedOperation(activeUid, queuedOperationId);
           const finalPlans = mergePlans(
             storage.getPlans(activeUid).filter((plan) => plan.id !== savedPlan.id),
             [savedPlan],
@@ -3312,12 +3314,12 @@ function PlannerApp() {
     storage.savePlans(mergedPlans, activeUid, false);
 
     if (activeUid) {
-      enqueueSyncOperation(activeUid, 'create', normalized);
+      const queuedOperationId = enqueueSyncOperation(activeUid, 'create', normalized);
       storage.setPendingSync(activeUid, 'plans', true);
       if (isOnline) {
         try {
           const savedPlan = await cloudStorage.savePlan(activeUid, normalized);
-          clearQueuedOperation(activeUid, normalized.id);
+          clearQueuedOperation(activeUid, queuedOperationId);
           const finalPlans = mergePlans(
             storage.getPlans(activeUid).filter((plan) => plan.id !== savedPlan.id),
             [savedPlan],
@@ -3344,12 +3346,12 @@ function PlannerApp() {
     storage.savePlans(nextPlans, activeUid, false);
 
     if (activeUid) {
-      enqueueSyncOperation(activeUid, 'delete', current, id);
+      const queuedOperationId = enqueueSyncOperation(activeUid, 'delete', current, id);
       storage.setPendingSync(activeUid, 'plans', true);
       if (isOnline) {
         try {
           await cloudStorage.deletePlan(activeUid, id);
-          clearQueuedOperation(activeUid, id);
+          clearQueuedOperation(activeUid, queuedOperationId);
           storage.setPendingSync(activeUid, 'plans', hasQueuedOperations(activeUid));
           storage.clearSyncedDeletedPlans(activeUid, true);
         } catch (error) {

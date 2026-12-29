@@ -119,7 +119,7 @@ export const enqueueSyncOperation = (
   plan?: Plan,
   planIdOverride?: string,
   basePlan?: Plan,
-): void => {
+): string => {
   const queue = getSyncQueue();
   const planId = planIdOverride || plan?.id || `queued-${Date.now()}`;
   const timestamp = new Date().toISOString();
@@ -139,10 +139,11 @@ export const enqueueSyncOperation = (
   const filtered = queue.filter((entry) => !(entry.uid === uid && entry.planId === planId && entry.type === type));
   filtered.push(item);
   saveSyncQueue(filtered);
+  return item.id;
 };
 
-export const clearQueuedOperation = (uid: string | null, planId: string): void => {
-  const queue = getSyncQueue().filter((entry) => !(entry.uid === uid && entry.planId === planId));
+export const clearQueuedOperation = (uid: string | null, operationId: string): void => {
+  const queue = getSyncQueue().filter((entry) => !(entry.uid === uid && entry.id === operationId));
   saveSyncQueue(queue);
 };
 
@@ -382,28 +383,20 @@ export const flushSyncQueue = async (
   savePlan: (plan: Plan, basePlan?: Plan) => Promise<void | Plan>,
   deletePlan: (id: string) => Promise<void>,
 ): Promise<void> => {
-  const allQueueItems = getSyncQueue();
-  const queue = allQueueItems.filter((entry) => entry.uid === uid);
+  const queue = getSyncQueue().filter((entry) => entry.uid === uid);
   if (!queue.length) return;
-
-  const remaining: SyncQueueItem[] = [];
 
   for (const entry of queue) {
     try {
       if (entry.type === 'delete') {
         await deletePlan(entry.planId);
-        continue;
-      }
-      if (entry.plan) {
+      } else if (entry.plan) {
         await savePlan(entry.plan, entry.basePlan);
       }
     } catch {
-      remaining.push(entry);
+      continue;
     }
-  }
 
-  saveSyncQueue([
-    ...allQueueItems.filter((entry) => entry.uid !== uid),
-    ...remaining,
-  ]);
+    saveSyncQueue(getSyncQueue().filter((queuedEntry) => !(queuedEntry.uid === uid && queuedEntry.id === entry.id)));
+  }
 };
