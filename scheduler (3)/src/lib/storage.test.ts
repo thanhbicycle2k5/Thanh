@@ -413,7 +413,7 @@ test('unconfirmed local tasks are selected for recovery without overriding newer
   assert.deepEqual(unconfirmed.map((plan) => plan.id), ['local-only', 'updated-locally']);
 });
 
-test('local edit wins even when its device clock is behind server time', () => {
+test('newer cloud revision wins a same-field conflict with a queued local edit', () => {
   const base: Plan = {
     id: 'clock-behind-edit',
     title: 'Base task',
@@ -423,6 +423,7 @@ test('local edit wins even when its device clock is behind server time', () => {
     color: 'yellow',
     updatedAt: '2026-12-20T10:00:00.000Z',
     serverUpdatedAt: '2026-12-20T10:00:00.000Z',
+    version: 1,
   };
   const localEdit: Plan = {
     ...base,
@@ -430,18 +431,51 @@ test('local edit wins even when its device clock is behind server time', () => {
     updatedAt: '2026-12-20T09:00:00.000Z',
     serverUpdatedAt: undefined,
     syncStatus: 'pending',
+    version: 2,
   };
   const latestCloud: Plan = {
     ...base,
     title: 'Cloud edit',
     updatedAt: '2026-12-20T10:30:00.000Z',
     serverUpdatedAt: '2026-12-20T11:00:00.000Z',
+    version: 2,
+  };
+
+  const merged = mergePlanChanges(base, localEdit, latestCloud);
+
+  assert.equal(merged.title, 'Cloud edit');
+  assert.equal(merged.serverUpdatedAt, '2026-12-20T11:00:00.000Z');
+});
+
+test('queued local changes with a newer revision still win same-field conflicts', () => {
+  const base: Plan = {
+    id: 'offline-newer-revision',
+    title: 'Base task',
+    date: '2026-12-20',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    version: 1,
+  };
+  const localEdit: Plan = {
+    ...base,
+    title: 'Local edit',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+    syncStatus: 'pending',
+    version: 3,
+  };
+  const latestCloud: Plan = {
+    ...base,
+    title: 'Cloud edit',
+    updatedAt: '2026-12-20T11:00:00.000Z',
+    serverUpdatedAt: '2026-12-20T11:00:00.000Z',
+    version: 2,
   };
 
   const merged = mergePlanChanges(base, localEdit, latestCloud);
 
   assert.equal(merged.title, 'Local edit');
-  assert.equal(merged.serverUpdatedAt, undefined);
 });
 
 test('explicit yellow update wins over a completed cloud task', () => {
@@ -861,7 +895,7 @@ test('completed task status stays green when another device sends a stale or new
 
   assert.equal(mergedNewerUpdate.color, 'green');
   assert.equal(mergedNewerUpdate.isSkipped, false);
-  assert.equal(mergedNewerUpdate.updatedAt, newerQueuedUpdate.updatedAt);
+  assert.equal(mergedNewerUpdate.updatedAt, cloudCompletion.updatedAt);
 });
 
 test('clearing an older sync request keeps a newer edit for the same task', () => {
@@ -956,6 +990,53 @@ test('flushing a queued update preserves its timestamp and newer queued edits', 
     const remaining = getPendingPlanSyncOperations('user');
     assert.equal(remaining.length, 1);
     assert.equal(remaining[0].plan?.title, 'Newer edit');
+  } finally {
+    if (previousWindow) {
+      Object.defineProperty(globalThis, 'window', previousWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
+});
+
+test('failed queued operations report the error and remain pending', async () => {
+  const values = new Map<string, string>();
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+      },
+    },
+  });
+  const plan: Plan = {
+    id: 'failed-cloud-write',
+    title: 'Pending task',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+  };
+  const operationId = enqueueSyncOperation('user', 'create', plan);
+  let reportedError: unknown;
+  let reportedOperationId: string | undefined;
+
+  try {
+    await flushSyncQueue(
+      'user',
+      async () => { throw new Error('Firestore unavailable'); },
+      async () => undefined,
+      (error, operation) => {
+        reportedError = error;
+        reportedOperationId = operation.id;
+      },
+    );
+
+    assert.equal((reportedError as Error).message, 'Firestore unavailable');
+    assert.equal(reportedOperationId, operationId);
+    assert.equal(getPendingPlanSyncOperations('user').length, 1);
   } finally {
     if (previousWindow) {
       Object.defineProperty(globalThis, 'window', previousWindow);

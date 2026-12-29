@@ -428,6 +428,19 @@ const LEGACY_WEEK_COLOR_CLASSES: Record<string, string> = {
 
 type LeaderboardErrorKind = 'index' | 'permission' | 'generic';
 
+const getSyncErrorMessage = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : String(error);
+  try {
+    const parsed: unknown = JSON.parse(message);
+    if (parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string') {
+      return parsed.error.slice(0, 300);
+    }
+  } catch {
+    // Keep the original error text when it is not structured Firestore data.
+  }
+  return message.slice(0, 300);
+};
+
 const getLeaderboardErrorKind = (error: unknown): LeaderboardErrorKind => {
   if (typeof error === 'object' && error !== null && 'code' in error) {
     if (error.code === 'failed-precondition') return 'index';
@@ -529,8 +542,33 @@ function PlannerApp() {
   const [activeSettingsTab, setActiveSettingsTab] = React.useState('general');
   const [user, setUser] = React.useState<User | null>(null);
   const activeUid = user?.uid ?? auth.currentUser?.uid ?? null;
+  const pendingPlanOperations = activeUid ? getPendingPlanSyncOperations(activeUid) : [];
+  const pendingSyncScopes = activeUid ? ([
+    ['plans', storage.hasPendingSyncFor(activeUid, 'plans') || pendingPlanOperations.length > 0],
+    ['week_meta', storage.hasPendingSyncFor(activeUid, 'week_meta')],
+    ['settings', storage.hasPendingSyncFor(activeUid, 'settings')],
+  ] as const).filter(([, pending]) => pending).map(([scope]) => scope) : [];
+  const pendingOperationCounts = pendingPlanOperations.reduce((counts, operation) => {
+    counts[operation.type] += 1;
+    return counts;
+  }, { create: 0, update: 0, delete: 0 });
   const [authLoading, setAuthLoading] = React.useState(true);
   const [syncing, setSyncing] = React.useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = React.useState<string | null>(null);
+  const [lastFirestoreError, setLastFirestoreError] = React.useState<string | null>(null);
+  const [lastFirestoreErrorAt, setLastFirestoreErrorAt] = React.useState<string | null>(null);
+  const recordSyncSuccess = React.useCallback(() => {
+    setLastSyncedAt(new Date().toISOString());
+  }, []);
+  const recordSyncError = React.useCallback((error: unknown) => {
+    setLastFirestoreError(getSyncErrorMessage(error));
+    setLastFirestoreErrorAt(new Date().toISOString());
+  }, []);
+  React.useEffect(() => {
+    setLastSyncedAt(null);
+    setLastFirestoreError(null);
+    setLastFirestoreErrorAt(null);
+  }, [activeUid]);
   const [isCalendarOpen, setIsCalendarOpen] = React.useState(false);
   const [isQuickNoteOpen, setIsQuickNoteOpen] = React.useState(false);
   const [isTodayPopoverOpen, setIsTodayPopoverOpen] = React.useState(false);
@@ -1082,13 +1120,15 @@ function PlannerApp() {
           setSettings(persistedSettings);
           storage.saveSettings(persistedSettings, uid, false);
           storage.setPendingSync(uid, 'settings', false);
+          recordSyncSuccess();
         })
         .catch((error) => {
           storage.setPendingSync(uid, 'settings', true);
+          recordSyncError(error);
           console.warn('Cloud settings save failed:', error);
         });
     }, 700);
-  }, []);
+  }, [recordSyncError, recordSyncSuccess]);
 
   const handleUpdateSettings = React.useCallback((newSettings: Partial<AppSettings>) => {
     const currentSettings = settingsRef.current;
@@ -1751,7 +1791,9 @@ function PlannerApp() {
         setSettings(mergedSettings);
         storage.savePlans(mergedPlans, uid, false);
         storage.saveSettings(mergedSettings, uid, false);
+        recordSyncSuccess();
       } catch (error) {
+        recordSyncError(error);
         console.warn('Cloud refresh failed; keeping local data:', error);
       } finally {
         syncInFlightRef.current = false;
@@ -1766,6 +1808,7 @@ function PlannerApp() {
         uid,
         (plan, basePlan) => cloudStorage.savePlan(uid, plan, basePlan),
         (planId) => cloudStorage.deletePlan(uid, planId),
+        (error) => recordSyncError(error),
       );
 
       // Do not merge cloud data while a delete/update is still queued.
@@ -1820,15 +1863,17 @@ function PlannerApp() {
       syncedAny = true;
 
       if (syncedAny) {
+        recordSyncSuccess();
         toast.success(t('offlineSyncRestored'));
       }
     } catch (error) {
+      recordSyncError(error);
       console.warn('Pending sync failed:', error);
     } finally {
       setSyncing(false);
       syncInFlightRef.current = false;
     }
-  }, [t]);
+  }, [recordSyncError, recordSyncSuccess, t]);
 
   const resetAppStateForGuest = React.useCallback((options?: { preserveAnonymousStorage?: boolean }) => {
     const preserveAnonymousStorage = options?.preserveAnonymousStorage ?? false;
@@ -1912,7 +1957,7 @@ function PlannerApp() {
       document.removeEventListener('visibilitychange', refreshOnForeground);
       window.removeEventListener('focus', refreshOnForeground);
     };
-  }, [user, syncPendingUserData]);
+  }, [recordSyncError, recordSyncSuccess, user, syncPendingUserData]);
 
   React.useEffect(() => {
     const handleOnline = async () => {
@@ -1972,8 +2017,10 @@ function PlannerApp() {
          plansRef.current = mergedPlans;
          setPlans(mergedPlans);
          storage.savePlans(mergedPlans, firebaseUser.uid, false);
+         recordSyncSuccess();
          setSyncing(false);
        }, (error) => {
+         recordSyncError(error);
          console.warn('Realtime plans subscription failed:', error);
          setSyncing(false);
        });
@@ -1996,6 +2043,7 @@ function PlannerApp() {
          setSettings(nextSettings);
          storage.saveSettings(nextSettings, firebaseUser.uid, false);
        }, (error) => {
+         recordSyncError(error);
          console.warn('Realtime settings subscription failed:', error);
        });
        unsubWeekMetas = subscribeWeekMetas(firebaseUser.uid, cloudWeekMetasSnapshot => {
@@ -2008,6 +2056,7 @@ function PlannerApp() {
            storage.saveWeekMeta(weekStart, meta, firebaseUser.uid, false);
          });
        }, (error) => {
+         recordSyncError(error);
          console.warn('Realtime week metadata subscription failed:', error);
        });
        unsubSharedLinks = subscribeSharedScheduleLinks(firebaseUser.uid, (links) => {
@@ -2025,6 +2074,7 @@ function PlannerApp() {
            console.warn('Unable to clean expired shared links:', error);
          });
        }, (error) => {
+         recordSyncError(error);
          console.warn('Realtime shared links subscription failed:', error);
        });
      };
@@ -2156,6 +2206,7 @@ function PlannerApp() {
                cloudStorage.getWeekMetas(firebaseUser.uid),
                cloudStorage.getSettings(firebaseUser.uid)
              ]);
+             recordSyncSuccess();
 
              if (cloudPlans.length === 0) {
                const plansToMigrate = localPlansForUid.length > 0 ? localPlansForUid : anonymousPlans;
@@ -2216,6 +2267,7 @@ function PlannerApp() {
                setSyncing(false);
              }
            } catch (e) {
+             recordSyncError(e);
              console.error("Failed to sync/migrate data:", e);
              toast.error(t('syncError'));
              setSyncing(false);
@@ -3206,12 +3258,14 @@ function PlannerApp() {
               } else {
                 await cloudStorage.deletePlan(activeUid, operation.id);
               }
+              recordSyncSuccess();
               clearQueuedOperation(
                 activeUid,
                 queuedOperationIds[index + batchIndex],
               );
             } catch (error) {
               hasSyncError = true;
+              recordSyncError(error);
               if (operation.type === 'save') {
                 enqueueSyncOperation(activeUid, 'update', operation.plan, undefined, operation.basePlan);
               } else {
@@ -3230,7 +3284,7 @@ function PlannerApp() {
     };
 
     persistUndo();
-  }, [activeUid, isOnline, t]);
+  }, [activeUid, isOnline, recordSyncError, recordSyncSuccess, t]);
 
   const handleUpdatePlan = React.useCallback(async (
     p: Partial<Plan> & Pick<Plan, 'id'>,
@@ -3328,6 +3382,7 @@ function PlannerApp() {
       if (isOnline) {
         try {
           const savedPlan = await cloudStorage.savePlan(activeUid, normalized, oldPlan);
+          recordSyncSuccess();
           clearQueuedOperation(activeUid, queuedOperationId);
           const finalPlans = mergePlans(
             storage.getPlans(activeUid).filter((plan) => plan.id !== savedPlan.id),
@@ -3339,12 +3394,13 @@ function PlannerApp() {
           storage.setPendingSync(activeUid, 'plans', hasQueuedOperations(activeUid));
         } catch (error) {
           storage.setPendingSync(activeUid, 'plans', true);
+          recordSyncError(error);
           toast.error(t('syncError'));
           console.warn('Cloud save failed, local change persisted:', error);
         }
       }
     }
-  }, [activeUid, captureUndoSnapshot, isOnline, settingsState.notificationSound, t, showSpeechBubbleText, showStreakSpeechBubble]);
+  }, [activeUid, captureUndoSnapshot, isOnline, recordSyncError, recordSyncSuccess, settingsState.notificationSound, t, showSpeechBubbleText, showStreakSpeechBubble]);
 
   React.useEffect(() => {
     if (authLoading || syncing) return;
@@ -3390,6 +3446,7 @@ function PlannerApp() {
       if (isOnline) {
         try {
           const savedPlan = await cloudStorage.savePlan(activeUid, normalized);
+          recordSyncSuccess();
           clearQueuedOperation(activeUid, queuedOperationId);
           const finalPlans = mergePlans(
             storage.getPlans(activeUid).filter((plan) => plan.id !== savedPlan.id),
@@ -3401,12 +3458,13 @@ function PlannerApp() {
           storage.setPendingSync(activeUid, 'plans', hasQueuedOperations(activeUid));
         } catch (error) {
           storage.setPendingSync(activeUid, 'plans', true);
+          recordSyncError(error);
           toast.error(t('syncError'));
           console.warn('Cloud save failed, local change persisted:', error);
         }
       }
     }
-  }, [activeUid, captureUndoSnapshot, isOnline, t]);
+  }, [activeUid, captureUndoSnapshot, isOnline, recordSyncError, recordSyncSuccess, t]);
 
   const handleDeletePlan = React.useCallback(async (id: string) => {
     captureUndoSnapshot();
@@ -3423,11 +3481,13 @@ function PlannerApp() {
       if (isOnline) {
         try {
           await cloudStorage.deletePlan(activeUid, id);
+          recordSyncSuccess();
           clearQueuedOperation(activeUid, queuedOperationId);
           storage.setPendingSync(activeUid, 'plans', hasQueuedOperations(activeUid));
           storage.clearSyncedDeletedPlans(activeUid, true);
         } catch (error) {
           storage.setPendingSync(activeUid, 'plans', true);
+          recordSyncError(error);
           toast.error(t('syncError'));
           console.warn('Cloud delete failed, local change persisted:', error);
         }
@@ -3435,7 +3495,7 @@ function PlannerApp() {
     }
 
     void cancelScheduledNotificationById(id);
-  }, [activeUid, captureUndoSnapshot, isOnline, t]);
+  }, [activeUid, captureUndoSnapshot, isOnline, recordSyncError, recordSyncSuccess, t]);
 
   const handleCreateShare = React.useCallback(async (
     startWeek: Date,
@@ -5531,6 +5591,31 @@ function PlannerApp() {
                           </Button>
                         )}
                       </div>
+                      {user && (
+                        <section className="rounded-2xl border border-border bg-muted/40 p-4 text-xs dark:bg-muted/20" aria-label={t('syncDiagnostics')}>
+                          <h3 className="mb-3 text-sm font-semibold text-foreground">{t('syncDiagnostics')}</h3>
+                          <dl className="grid gap-2 sm:grid-cols-[10rem_1fr]">
+                            <dt className="text-muted-foreground">{t('userId')}</dt>
+                            <dd className="break-all font-mono">{activeUid || t('none')}</dd>
+                            <dt className="text-muted-foreground">{t('networkStatus')}</dt>
+                            <dd>{isOnline ? t('online') : t('offline')}</dd>
+                            <dt className="text-muted-foreground">{t('pendingSync')}</dt>
+                            <dd>{pendingSyncScopes.length ? pendingSyncScopes.join(', ') : t('none')}</dd>
+                            <dt className="text-muted-foreground">{t('pendingPlanOperations')}</dt>
+                            <dd>
+                              {pendingPlanOperations.length} ({pendingOperationCounts.create} create · {pendingOperationCounts.update} update · {pendingOperationCounts.delete} delete)
+                            </dd>
+                            <dt className="text-muted-foreground">{t('lastSuccessfulSync')}</dt>
+                            <dd>{lastSyncedAt ? new Date(lastSyncedAt).toLocaleString(settingsState.language === 'vi' ? 'vi-VN' : 'en-US') : t('none')}</dd>
+                            <dt className="text-muted-foreground">{t('lastFirestoreError')}</dt>
+                            <dd className="break-words text-destructive">
+                              {lastFirestoreError
+                                ? `${lastFirestoreErrorAt ? new Date(lastFirestoreErrorAt).toLocaleString(settingsState.language === 'vi' ? 'vi-VN' : 'en-US') : ''} ${lastFirestoreError}`
+                                : t('none')}
+                            </dd>
+                          </dl>
+                        </section>
+                      )}
                     </div>
                   
                   )}

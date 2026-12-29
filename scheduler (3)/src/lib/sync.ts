@@ -286,12 +286,12 @@ export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: 
   const latestTimestamp = getPlanSyncTimestamp(latestPlan);
   const updatedVersion = typeof updatedPlan.version === 'number' ? updatedPlan.version : 0;
   const latestVersion = typeof latestPlan.version === 'number' ? latestPlan.version : 0;
-  const compareLocalTimestamp = !updatedPlan.serverUpdatedAt && !latestPlan.serverUpdatedAt;
-  const compareServerTimestamp = !!updatedPlan.serverUpdatedAt;
-  const timestampComparison = updatedTimestamp > latestTimestamp
-    || (updatedTimestamp === latestTimestamp && updatedVersion > latestVersion);
-  const updateIsNewer = updatedPlan.syncStatus === 'pending'
-    || ((compareLocalTimestamp || compareServerTimestamp) && timestampComparison);
+  const updateIsNewer = updatedVersion > latestVersion
+    || (
+      updatedVersion === latestVersion
+      && updatedTimestamp > latestTimestamp
+      && (!latestPlan.serverUpdatedAt || !!updatedPlan.serverUpdatedAt)
+    );
 
   PLAN_CONTENT_FIELDS.forEach((field) => {
     if (JSON.stringify(basePlan[field]) === JSON.stringify(updatedPlan[field])) return;
@@ -404,6 +404,7 @@ export const flushSyncQueue = async (
   uid: string,
   savePlan: (plan: Plan, basePlan?: Plan) => Promise<void | Plan>,
   deletePlan: (id: string) => Promise<void>,
+  onError?: (error: unknown, operation: SyncQueueItem) => void,
 ): Promise<void> => {
   const queue = getSyncQueue().filter((entry) => entry.uid === uid);
   if (!queue.length) return;
@@ -415,7 +416,8 @@ export const flushSyncQueue = async (
       } else if (entry.plan) {
         await savePlan(entry.plan, entry.basePlan);
       }
-    } catch {
+    } catch (error) {
+      onError?.(error, entry);
       continue;
     }
 
