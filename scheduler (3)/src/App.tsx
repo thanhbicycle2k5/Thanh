@@ -1685,6 +1685,7 @@ function PlannerApp() {
 
   const [loginLoading, setLoginLoading] = React.useState(false);
   const syncInFlightRef = React.useRef(false);
+  const startRealtimeSubscriptionsRef = React.useRef<(() => void) | null>(null);
 
   const syncPendingUserData = React.useCallback(async (uid: string) => {
     if (typeof window === 'undefined' || !('navigator' in window) || !navigator.onLine) {
@@ -1863,6 +1864,7 @@ function PlannerApp() {
       const now = Date.now();
       if (now - lastForegroundSync < 1500) return;
       lastForegroundSync = now;
+      startRealtimeSubscriptionsRef.current?.();
       void syncPendingUserData(user.uid);
     };
     document.addEventListener('visibilitychange', refreshOnForeground);
@@ -1877,6 +1879,7 @@ function PlannerApp() {
     const handleOnline = async () => {
       setIsOnline(true);
       if (user) {
+        startRealtimeSubscriptionsRef.current?.();
         await syncPendingUserData(user.uid);
       }
     };
@@ -1906,6 +1909,75 @@ function PlannerApp() {
      let unsubSettings: (() => void) | null = null;
     let unsubWeekMetas: (() => void) | null = null;
     let unsubSharedLinks: (() => void) | null = null;
+     const startRealtimeSubscriptions = (firebaseUser: User) => {
+       if (!navigator.onLine || unsubPlans) return;
+
+       unsubPlans = subscribePlans(firebaseUser.uid, p => {
+         const mergedPlans = reconcilePlans(
+           storage.getPlans(firebaseUser.uid),
+           p,
+           getPendingPlanSyncOperations(firebaseUser.uid),
+         );
+
+         plansRef.current = mergedPlans;
+         setPlans(mergedPlans);
+         storage.savePlans(mergedPlans, firebaseUser.uid, false);
+         setSyncing(false);
+       }, (error) => {
+         console.warn('Realtime plans subscription failed:', error);
+         setSyncing(false);
+       });
+       unsubSettings = subscribeSettings(firebaseUser.uid, cloudSettingsSnapshot => {
+         const localSettings = storage.getSettings(firebaseUser.uid);
+         const pendingSettings = storage.hasPendingSyncFor(firebaseUser.uid, 'settings');
+         const nextSettings = mergeSettingsForSync(localSettings, cloudSettingsSnapshot);
+         const remoteTimestamp = getSettingsTimestamp(cloudSettingsSnapshot);
+         const localTimestamp = getSettingsTimestamp(localSettings);
+         if (!pendingSettings && localTimestamp > remoteTimestamp) {
+           storage.setPendingSync(firebaseUser.uid, 'settings', true);
+           queueSettingsCloudSave(
+             firebaseUser.uid,
+             nextSettings,
+             normalizeSettings(cloudSettingsSnapshot),
+             settingsEditRevisionRef.current,
+           );
+         }
+         settingsRef.current = nextSettings;
+         setSettings(nextSettings);
+         storage.saveSettings(nextSettings, firebaseUser.uid, false);
+       }, (error) => {
+         console.warn('Realtime settings subscription failed:', error);
+       });
+       unsubWeekMetas = subscribeWeekMetas(firebaseUser.uid, cloudWeekMetasSnapshot => {
+         const localMetas = storage.getWeekMetas(firebaseUser.uid);
+         const nextMetas = storage.hasPendingSyncFor(firebaseUser.uid, 'week_meta')
+           ? { ...cloudWeekMetasSnapshot, ...localMetas }
+           : cloudWeekMetasSnapshot;
+         setWeekMetas(nextMetas);
+         Object.entries(nextMetas).forEach(([weekStart, meta]) => {
+           storage.saveWeekMeta(weekStart, meta, firebaseUser.uid, false);
+         });
+       }, (error) => {
+         console.warn('Realtime week metadata subscription failed:', error);
+       });
+       unsubSharedLinks = subscribeSharedScheduleLinks(firebaseUser.uid, (links) => {
+         const ownerLabel = firebaseUser.displayName
+           || firebaseUser.email
+           || firebaseUser.providerData.find((provider) => provider.email)?.email
+           || 'Google account';
+         setSharedLinks(links.map((link) => ({ ...link, ownerLabel: link.ownerLabel || ownerLabel })));
+         links.filter((link) => !link.ownerLabel).forEach((link) => {
+           void updateSharedScheduleOwnerLabel(firebaseUser.uid, link.id, ownerLabel).catch((error) => {
+             console.warn('Unable to backfill shared link owner label:', error);
+           });
+         });
+         void deleteExpiredSharedSchedules(firebaseUser.uid).catch((error) => {
+           console.warn('Unable to clean expired shared links:', error);
+         });
+       }, (error) => {
+         console.warn('Realtime shared links subscription failed:', error);
+       });
+     };
      const unsubscribeAuth = onAuthChanged(async (firebaseUser) => {
         if (unsubPlans) {
           unsubPlans();
@@ -1926,6 +1998,9 @@ function PlannerApp() {
 
         setUser(firebaseUser);
         setAuthLoading(false);
+        startRealtimeSubscriptionsRef.current = firebaseUser
+          ? () => startRealtimeSubscriptions(firebaseUser)
+          : null;
 
         if (!firebaseUser) {
           setSharedLinks([]);
@@ -2078,71 +2153,7 @@ function PlannerApp() {
              }
 
              if (navigator.onLine) {
-               unsubPlans = subscribePlans(firebaseUser.uid, p => {
-                  const mergedPlans = reconcilePlans(
-                    storage.getPlans(firebaseUser.uid),
-                    p,
-                    getPendingPlanSyncOperations(firebaseUser.uid),
-                  );
-
-                  plansRef.current = mergedPlans;
-                  setPlans(mergedPlans);
-                  storage.savePlans(mergedPlans, firebaseUser.uid, false);
-                  setSyncing(false);
-               }, (error) => {
-                 console.warn('Realtime plans subscription failed:', error);
-                 setSyncing(false);
-               });
-               unsubSettings = subscribeSettings(firebaseUser.uid, cloudSettingsSnapshot => {
-                 const localSettings = storage.getSettings(firebaseUser.uid);
-                 const pendingSettings = storage.hasPendingSyncFor(firebaseUser.uid, 'settings');
-                 const nextSettings = mergeSettingsForSync(localSettings, cloudSettingsSnapshot);
-                 const remoteTimestamp = getSettingsTimestamp(cloudSettingsSnapshot);
-                 const localTimestamp = getSettingsTimestamp(localSettings);
-                 if (!pendingSettings && localTimestamp > remoteTimestamp) {
-                   storage.setPendingSync(firebaseUser.uid, 'settings', true);
-                   queueSettingsCloudSave(
-                     firebaseUser.uid,
-                     nextSettings,
-                     normalizeSettings(cloudSettingsSnapshot),
-                     settingsEditRevisionRef.current,
-                   );
-                 }
-                 settingsRef.current = nextSettings;
-                 setSettings(nextSettings);
-                 storage.saveSettings(nextSettings, firebaseUser.uid, false);
-               }, (error) => {
-                 console.warn('Realtime settings subscription failed:', error);
-               });
-               unsubWeekMetas = subscribeWeekMetas(firebaseUser.uid, cloudWeekMetasSnapshot => {
-                 const localMetas = storage.getWeekMetas(firebaseUser.uid);
-                 const nextMetas = storage.hasPendingSyncFor(firebaseUser.uid, 'week_meta')
-                   ? { ...cloudWeekMetasSnapshot, ...localMetas }
-                   : cloudWeekMetasSnapshot;
-                 setWeekMetas(nextMetas);
-                 Object.entries(nextMetas).forEach(([weekStart, meta]) => {
-                   storage.saveWeekMeta(weekStart, meta, firebaseUser.uid, false);
-                 });
-               }, (error) => {
-                 console.warn('Realtime week metadata subscription failed:', error);
-               });
-               unsubSharedLinks = subscribeSharedScheduleLinks(firebaseUser.uid, (links) => {
-                 const ownerLabel = firebaseUser.displayName
-                   || firebaseUser.email
-                   || firebaseUser.providerData.find((provider) => provider.email)?.email
-                   || 'Google account';
-                 setSharedLinks(links.map((link) => ({ ...link, ownerLabel: link.ownerLabel || ownerLabel })));
-                 links.filter((link) => !link.ownerLabel).forEach((link) => {
-                   void updateSharedScheduleOwnerLabel(firebaseUser.uid, link.id, ownerLabel).catch((error) => {
-                     console.warn('Unable to backfill shared link owner label:', error);
-                   });
-                 });
-                 void deleteExpiredSharedSchedules(firebaseUser.uid).catch((error) => {
-                   console.warn('Unable to clean expired shared links:', error);
-                 });
-               }, (error) => {
-                 console.warn('Realtime shared links subscription failed:', error);
-               });
+               startRealtimeSubscriptions(firebaseUser);
              } else {
                setSharedLinks([]);
                setSyncing(false);
@@ -2158,6 +2169,7 @@ function PlannerApp() {
              setWeekMetas(fallbackMetas);
              setSettings(fallbackSettings);
              setSharedLinks([]);
+             startRealtimeSubscriptions(firebaseUser);
            }
         } else {
            const fallbackPlans = anonymousPlans;
@@ -2173,6 +2185,7 @@ function PlannerApp() {
 
      return () => {
        unsubscribeAuth();
+       startRealtimeSubscriptionsRef.current = null;
        if (unsubPlans) {
          unsubPlans();
        }
