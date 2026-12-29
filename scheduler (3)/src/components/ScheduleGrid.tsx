@@ -142,6 +142,7 @@ async function copyPlan(plan: Plan) {
   const payload: CopiedTask = {
     title: plan.title,
     startMinute: plan.startMinute ?? 0,
+    endMinute: plan.endMinute ?? 0,
     duration: plan.duration,
     color: plan.color,
     notes: plan.notes,

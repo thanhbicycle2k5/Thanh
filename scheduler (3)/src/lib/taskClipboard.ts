@@ -8,7 +8,13 @@ export const getTaskClipboardText = (plan: Pick<Plan, 'title' | 'date' | 'startH
   const start = formatPlanTime(plan.startHour, plan.startMinute ?? 0);
   const endMinutes = getPlanEndMinutes(plan);
   const end = formatPlanTime(Math.floor(endMinutes / 60), endMinutes % 60);
-  const dateText = plan.date ? format(new Date(`${plan.date}T00:00:00`), 'dd/MM/yyyy') : '';
+  const dateValue = /^\d{4}-\d{2}-\d{2}$/.test(plan.date)
+    ? `${plan.date}T00:00:00`
+    : plan.date;
+  const parsedDate = new Date(dateValue);
+  const dateText = plan.date && !Number.isNaN(parsedDate.getTime())
+    ? format(parsedDate, 'dd/MM/yyyy')
+    : '';
   const datePart = dateText ? `, ${dateText}` : '';
   return `[${plan.title}], [${start} - ${end}${datePart}]${plan.notes ? `, [${plan.notes}]` : ''}`;
 };

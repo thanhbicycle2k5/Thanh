@@ -20,3 +20,14 @@ test('clipboard text preserves custom end minutes when parsed as plain text', ()
   assert.equal(parsed?.duration, 1);
   assert.equal(parsed?.endMinute, 30);
 });
+
+test('clipboard text accepts task dates stored as ISO timestamps', () => {
+  const text = getTaskClipboardText({
+    title: 'Study',
+    date: new Date(2026, 9, 19, 12).toISOString(),
+    startHour: 8,
+    duration: 1,
+  });
+
+  assert.match(text, /^\[Study\], \[08:00 - 09:00, \d{2}\/\d{2}\/\d{4}\]$/);
+});
