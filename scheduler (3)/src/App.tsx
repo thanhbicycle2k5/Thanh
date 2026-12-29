@@ -3339,6 +3339,7 @@ function PlannerApp() {
           storage.setPendingSync(activeUid, 'plans', hasQueuedOperations(activeUid));
         } catch (error) {
           storage.setPendingSync(activeUid, 'plans', true);
+          toast.error(t('syncError'));
           console.warn('Cloud save failed, local change persisted:', error);
         }
       }
@@ -3400,11 +3401,12 @@ function PlannerApp() {
           storage.setPendingSync(activeUid, 'plans', hasQueuedOperations(activeUid));
         } catch (error) {
           storage.setPendingSync(activeUid, 'plans', true);
+          toast.error(t('syncError'));
           console.warn('Cloud save failed, local change persisted:', error);
         }
       }
     }
-  }, [activeUid, captureUndoSnapshot, isOnline]);
+  }, [activeUid, captureUndoSnapshot, isOnline, t]);
 
   const handleDeletePlan = React.useCallback(async (id: string) => {
     captureUndoSnapshot();
@@ -3426,13 +3428,14 @@ function PlannerApp() {
           storage.clearSyncedDeletedPlans(activeUid, true);
         } catch (error) {
           storage.setPendingSync(activeUid, 'plans', true);
+          toast.error(t('syncError'));
           console.warn('Cloud delete failed, local change persisted:', error);
         }
       }
     }
 
     void cancelScheduledNotificationById(id);
-  }, [activeUid, captureUndoSnapshot, isOnline]);
+  }, [activeUid, captureUndoSnapshot, isOnline, t]);
 
   const handleCreateShare = React.useCallback(async (
     startWeek: Date,
