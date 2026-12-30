@@ -117,27 +117,45 @@ export function YearlyRecapCard({ recap, language }: YearlyRecapCardProps) {
       >
         <div className="pointer-events-none absolute -right-20 -top-24 -z-10 h-64 w-64 rounded-full bg-emerald-300/15 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-28 -left-16 -z-10 h-64 w-64 rounded-full bg-amber-300/10 blur-3xl" />
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-emerald-200">
-              Task2Goal · {t('annualRecapEyebrow')}
-            </p>
-            <h3 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">
-              {t('annualRecapTitle')}
-            </h3>
-            <p className="mt-1 text-sm text-emerald-100/80">{recap.year}</p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <img
+              src="/task2goal-app-icon.png"
+              alt="Task2Goal"
+              className="h-11 w-11 shrink-0 rounded-xl bg-white p-1 object-contain"
+            />
+            <div className="min-w-0">
+              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-100">
+                Task2Goal
+              </p>
+              <p className="mt-1 text-xs font-semibold text-emerald-100/75">
+                From Tasks to Goals
+              </p>
+            </div>
           </div>
           <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-amber-100/20 bg-amber-200/10 text-amber-200">
             <Trophy className="h-6 w-6" />
           </div>
         </div>
 
+        <div className="mt-5">
+          <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-emerald-200">
+            {t('annualRecapEyebrow')}
+          </p>
+          <h3 className="mt-1 break-words text-2xl font-black leading-tight tracking-tight sm:text-3xl">
+            {t('annualRecapTitle')}
+          </h3>
+          <p className="mt-1 text-sm text-emerald-100/80">{recap.year}</p>
+        </div>
+
         <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           {stats.map(({ label, value, detail }) => (
-            <div key={label} className="min-w-0 rounded-xl border border-white/10 bg-white/[0.07] p-3 sm:p-4">
+            <div key={label} className="flex h-full min-h-[148px] min-w-0 flex-col rounded-xl border border-white/10 bg-white/[0.07] p-3 sm:min-h-[160px] sm:p-4">
               <p className="text-[10px] font-semibold leading-snug text-emerald-100/75 sm:text-xs">{label}</p>
-              <p className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">{value}</p>
-              <p className="mt-1 truncate text-[10px] text-white/60 sm:text-xs">{detail}</p>
+              <div className="mt-auto min-w-0 pt-3">
+                <p className="break-words text-2xl font-black leading-none tracking-tight sm:text-3xl">{value}</p>
+                <p className="mt-2 break-words text-[10px] leading-snug text-white/70 sm:text-xs">{detail}</p>
+              </div>
             </div>
           ))}
         </div>
@@ -148,10 +166,10 @@ export function YearlyRecapCard({ recap, language }: YearlyRecapCardProps) {
               <Sparkles className="h-3.5 w-3.5" />
               {t('annualBestMonth')}
             </p>
-            <p className="mt-1 font-bold">
-              {bestMonthLabel}
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 font-bold">
+              <span>{bestMonthLabel}</span>
               {recap.bestMonth && (
-                <span className="ml-2 text-sm font-medium text-white/70">
+                <span className="text-sm font-medium text-white/70">
                   {t('annualMonthTasks', { count: String(recap.bestMonthTasks) })}
                 </span>
               )}
