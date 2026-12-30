@@ -2,7 +2,7 @@ import * as React from 'react';
 import { toPng } from 'html-to-image';
 import { format } from 'date-fns';
 import { enUS, vi } from 'date-fns/locale';
-import { Share2, Sparkles, Trophy } from 'lucide-react';
+import { Download, Share2, Sparkles, Trophy } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { translations, type TranslationKey } from '../lib/i18n';
@@ -28,7 +28,7 @@ const translate = (
 
 export function YearlyRecapCard({ recap, language }: YearlyRecapCardProps) {
   const cardRef = React.useRef<HTMLDivElement>(null);
-  const [isSharing, setIsSharing] = React.useState(false);
+  const [isPreparingImage, setIsPreparingImage] = React.useState(false);
   const locale = language === 'vi' ? vi : enUS;
   const t = (key: TranslationKey, replacements?: Record<string, string>) => translate(language, key, replacements);
   const bestMonthLabel = recap.bestMonth
@@ -40,19 +40,34 @@ export function YearlyRecapCard({ recap, language }: YearlyRecapCardProps) {
       ? 'annualRecapHighRate'
       : 'annualRecapKeepGoing';
 
+  const createRecapImage = async () => {
+    if (!cardRef.current) throw new Error('Yearly recap card is unavailable');
+    const imageUrl = await toPng(cardRef.current, {
+      pixelRatio: 2,
+      cacheBust: true,
+      backgroundColor: '#102a24',
+    });
+    const imageBlob = await (await fetch(imageUrl)).blob();
+    const filename = `task2goal-year-${recap.year}.png`;
+    const file = new File([imageBlob], filename, { type: 'image/png' });
+    return { imageBlob, filename, file };
+  };
+
+  const downloadRecapImage = (imageBlob: Blob, filename: string) => {
+    const objectUrl = URL.createObjectURL(imageBlob);
+    const downloadLink = document.createElement('a');
+    downloadLink.href = objectUrl;
+    downloadLink.download = filename;
+    downloadLink.click();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  };
+
   const handleShare = async () => {
-    if (!cardRef.current || isSharing) return;
-    setIsSharing(true);
+    if (!cardRef.current || isPreparingImage) return;
+    setIsPreparingImage(true);
 
     try {
-      const imageUrl = await toPng(cardRef.current, {
-        pixelRatio: 2,
-        cacheBust: true,
-        backgroundColor: '#102a24',
-      });
-      const imageBlob = await (await fetch(imageUrl)).blob();
-      const filename = `task2goal-year-${recap.year}.png`;
-      const file = new File([imageBlob], filename, { type: 'image/png' });
+      const { imageBlob, filename, file } = await createRecapImage();
 
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         try {
@@ -68,18 +83,29 @@ export function YearlyRecapCard({ recap, language }: YearlyRecapCardProps) {
         }
       }
 
-      const objectUrl = URL.createObjectURL(imageBlob);
-      const downloadLink = document.createElement('a');
-      downloadLink.href = objectUrl;
-      downloadLink.download = filename;
-      downloadLink.click();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      downloadRecapImage(imageBlob, filename);
       toast.info(t('annualRecapDownloaded'));
     } catch (error) {
       console.error('Unable to create the yearly recap image:', error);
       toast.error(t('annualRecapShareError'));
     } finally {
-      setIsSharing(false);
+      setIsPreparingImage(false);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!cardRef.current || isPreparingImage) return;
+    setIsPreparingImage(true);
+
+    try {
+      const { imageBlob, filename } = await createRecapImage();
+      downloadRecapImage(imageBlob, filename);
+      toast.info(t('annualRecapDownloaded'));
+    } catch (error) {
+      console.error('Unable to download the yearly recap image:', error);
+      toast.error(t('annualRecapShareError'));
+    } finally {
+      setIsPreparingImage(false);
     }
   };
 
@@ -179,10 +205,14 @@ export function YearlyRecapCard({ recap, language }: YearlyRecapCardProps) {
         </div>
       </div>
 
-      <div className="flex justify-end">
-        <Button type="button" onClick={() => void handleShare()} disabled={isSharing} className="gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" onClick={() => void handleDownload()} disabled={isPreparingImage} className="gap-2">
+          <Download className="h-4 w-4" />
+          {t('annualRecapDownloadButton')}
+        </Button>
+        <Button type="button" onClick={() => void handleShare()} disabled={isPreparingImage} className="gap-2">
           <Share2 className="h-4 w-4" />
-          {isSharing ? t('annualRecapPreparing') : t('annualRecapShareButton')}
+          {isPreparingImage ? t('annualRecapPreparing') : t('annualRecapShareButton')}
         </Button>
       </div>
     </section>
