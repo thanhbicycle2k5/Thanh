@@ -273,7 +273,6 @@ const ScheduleCell = React.memo(function ScheduleCell({
       className={cn(
         "border p-0 relative group cursor-pointer transition-colors duration-150 border-border",
         plan ? COLOR_MAP[plan.color] : "hover:bg-transparent",
-        plan?.color === 'gray' && !plan.isSkipped && "ring-2 ring-inset ring-slate-300 dark:ring-white/80",
         isDropTarget && "ring-2 ring-inset ring-primary"
       )}
       style={{
@@ -1795,7 +1794,6 @@ function ScheduleGridComponent({
                             className={cn(
                               "group absolute z-10 flex cursor-grab touch-pan-x touch-pan-y select-none flex-col overflow-hidden rounded-sm border border-black/15 p-1 text-[9px] font-bold leading-tight shadow-sm md:text-[10px]",
                               COLOR_MAP[plan.color],
-                              plan.color === 'gray' && !plan.isSkipped && "ring-2 ring-inset ring-slate-300 dark:ring-white/80",
                               draggingPlanId === plan.id && "cursor-grabbing opacity-60",
                             )}
                             style={{

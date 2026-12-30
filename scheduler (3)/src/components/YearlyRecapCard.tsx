@@ -150,7 +150,7 @@ export function YearlyRecapCard({ recap, language }: YearlyRecapCardProps) {
 
         <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
           {stats.map(({ label, value, detail }) => (
-            <div key={label} className="flex h-full min-h-[148px] min-w-0 flex-col rounded-xl border border-white/10 bg-white/[0.07] p-3 sm:min-h-[160px] sm:p-4">
+            <div key={label} className="flex h-full min-h-[148px] min-w-0 flex-col rounded-xl border border-white/10 bg-white/[0.07] p-3 text-center sm:min-h-[160px] sm:p-4">
               <p className="text-[10px] font-semibold leading-snug text-emerald-100/75 sm:text-xs">{label}</p>
               <div className="mt-auto min-w-0 pt-3">
                 <p className="break-words text-2xl font-black leading-none tracking-tight sm:text-3xl">{value}</p>
