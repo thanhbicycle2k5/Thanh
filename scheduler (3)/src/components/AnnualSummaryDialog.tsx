@@ -76,7 +76,7 @@ export const AnnualSummaryDialog = React.memo(function AnnualSummaryDialog({
             >
               <ChevronLeft className="h-5 w-5" />
             </Button>
-            <div className="h-full min-h-0 overflow-y-auto overscroll-contain px-10 [-webkit-overflow-scrolling:touch]">
+            <div className="h-full min-h-0 overflow-y-auto overscroll-contain px-8 sm:px-10 [-webkit-overflow-scrolling:touch]">
               <h3 className="mb-2 text-sm font-bold text-muted-foreground">
                 {t('yearLabel', { year: String(year) })}
               </h3>
