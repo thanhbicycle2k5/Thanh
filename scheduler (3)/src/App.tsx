@@ -18,7 +18,7 @@ import {
 import { enUS, vi } from 'date-fns/locale';
 import { Plan, NotificationSound, WeekTransitionEffect, MusicPlaybackMode, MusicTrack, AIProvider, LocalAIModel } from './types';
 import { storage, normalizeSettings, defaultSettings, mergeSettingsForSync, getSettingsTimestamp } from './lib/storage';
-import { mergePlans, reconcilePlans, undoLatestPlanChanges, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations, getPendingPlanSyncOperations, getUnconfirmedLocalPlans } from './lib/sync';
+import { mergePlans, reconcilePlans, undoLatestPlanChanges, markPlanForSync, getDeviceId, enqueueSyncOperation, clearQueuedOperation, flushSyncQueue, hasQueuedOperations, getPendingPlanSyncOperations, getUnconfirmedLocalPlans, shouldMigrateGuestPlansToAccount } from './lib/sync';
 import { auth, db, signInWithGoogle, signOutUser, clearAuthState, onAuthChanged, cloudStorage, subscribePlans, subscribeSettings, subscribeWeekMetas, getWeeklyLeaderboardEntries, getLeaderboardEntry, saveLeaderboardEntry, subscribeSharedScheduleLinks, updateSharedScheduleOwnerLabel, settleRedirectAuth, createSharedSchedule, deleteSharedSchedule, deleteExpiredSharedSchedules, SharedScheduleLink } from './lib/firebase';
 import { doc, setDoc, Timestamp } from 'firebase/firestore';
 import { PRESET_TRACKS } from './lib/musicTracks';
@@ -50,7 +50,6 @@ import {
   Sun,
   Volume2,
   VolumeX,
-  LogIn,
   LogOut,
   CloudIcon,
   Loader2,
@@ -1773,13 +1772,22 @@ function PlannerApp() {
 
     if (!pendingPlans && !pendingWeekMeta && !pendingSettings) {
       try {
-        const [cloudPlans, cloudMetas, cloudSettings] = await Promise.all([
+        const [cloudPlanSnapshot, cloudMetas, cloudSettings] = await Promise.all([
           cloudStorage.getPlans(uid),
           cloudStorage.getWeekMetas(uid),
           cloudStorage.getSettings(uid),
         ]);
-
-        const localPlans = storage.getPlans(uid);
+        let localPlans = storage.getPlans(uid);
+        let cloudPlans = cloudPlanSnapshot;
+        if (shouldMigrateGuestPlansToAccount(localPlans, cloudPlans)) {
+          const guestPlans = storage.getPlans();
+          if (guestPlans.length > 0) {
+            await cloudStorage.savePlans(uid, guestPlans);
+            storage.savePlans(guestPlans, uid, false);
+            localPlans = guestPlans;
+            cloudPlans = guestPlans;
+          }
+        }
         const cloudPlansWithLocalRecovery = await uploadUnconfirmedLocalPlans(uid, localPlans, cloudPlans);
         const mergedPlans = reconcilePlans(
           localPlans,
@@ -1824,7 +1832,7 @@ function PlannerApp() {
         return;
       }
 
-      const [localPlans, localMetas, localSettings, cloudPlans, cloudMetas, cloudSettings] = await Promise.all([
+      const [localAccountPlans, localMetas, localSettings, cloudAccountPlans, cloudMetas, cloudSettings] = await Promise.all([
         Promise.resolve(storage.getPlans(uid)),
         Promise.resolve(storage.getWeekMetas(uid)),
         Promise.resolve(storage.getSettings(uid)),
@@ -1832,6 +1840,22 @@ function PlannerApp() {
         cloudStorage.getWeekMetas(uid),
         cloudStorage.getSettings(uid),
       ]);
+
+      let localPlans = localAccountPlans;
+      let cloudPlans = cloudAccountPlans;
+      if (shouldMigrateGuestPlansToAccount(
+        localPlans,
+        cloudPlans,
+        storage.hasPendingSyncFor(uid, 'plans') || hasQueuedOperations(uid),
+      )) {
+        const guestPlans = storage.getPlans();
+        if (guestPlans.length > 0) {
+          await cloudStorage.savePlans(uid, guestPlans);
+          storage.savePlans(guestPlans, uid, false);
+          localPlans = guestPlans;
+          cloudPlans = guestPlans;
+        }
+      }
 
       const cloudPlansWithLocalRecovery = await uploadUnconfirmedLocalPlans(uid, localPlans, cloudPlans);
       const mergedPlans = reconcilePlans(localPlans, cloudPlansWithLocalRecovery, getPendingPlanSyncOperations(uid));
@@ -2133,26 +2157,13 @@ function PlannerApp() {
           ? storage.hasPendingSync(firebaseUser.uid) || hasQueuedOperations(firebaseUser.uid)
           : false;
         const hasExistingLocalData = anonymousPlans.length > 0 || Object.keys(anonymousWeekMetas).length > 0 || storage.hasStoredSettings() || (firebaseUser ? storage.hasStoredSettings(firebaseUser.uid) : false);
-        const currentPlansFallback = firebaseUser ? (localPlansForUid.length > 0 ? localPlansForUid : anonymousPlans) : anonymousPlans;
+        const currentPlansFallback = firebaseUser ? localPlansForUid : anonymousPlans;
         const currentWeekMetasFallback = firebaseUser ? (Object.keys(localMetasForUid).length > 0 ? localMetasForUid : anonymousWeekMetas) : anonymousWeekMetas;
         const currentSettingsFallback = firebaseUser
           ? (rawLocalSettingsForUid ? rawLocalSettingsForUid : (anonymousSettingsFromStorage ?? anonymousSettings))
           : anonymousSettings;
 
         if (firebaseUser) {
-           const mergedPlans = mergePlans(localPlansForUid, anonymousPlans);
-           const accountPlansChanged = mergedPlans.length !== localPlansForUid.length
-             || mergedPlans.some((plan) => {
-               const accountPlan = localPlansForUid.find((candidate) => candidate.id === plan.id);
-               return !accountPlan
-                 || accountPlan.updatedAt !== plan.updatedAt
-                 || accountPlan.version !== plan.version;
-             });
-           if (accountPlansChanged) {
-             storage.savePlans(mergedPlans, firebaseUser.uid, false);
-             storage.setPendingSync(firebaseUser.uid, 'plans', true);
-           }
-
            const mergedWeekMetas = Object.keys(localMetasForUid).length > 0 ? { ...anonymousWeekMetas, ...localMetasForUid } : anonymousWeekMetas;
            const weekMetaChanged = Object.keys(mergedWeekMetas).some((key) => {
              const existing = localMetasForUid[key];
@@ -2175,7 +2186,7 @@ function PlannerApp() {
            }
 
            hasPendingSync = storage.hasPendingSync(firebaseUser.uid) || hasQueuedOperations(firebaseUser.uid);
-           const initialPlans = mergedPlans.length > 0 ? mergedPlans : (localPlansForUid.length > 0 ? localPlansForUid : currentPlansFallback);
+           const initialPlans = localPlansForUid.length > 0 ? localPlansForUid : currentPlansFallback;
            const initialWeekMetas = Object.keys(mergedWeekMetas).length > 0 ? mergedWeekMetas : currentWeekMetasFallback;
            const initialSettings = normalizeSettings({ ...currentSettingsFallback, ...mergedSettings });
            setPlans(initialPlans);
@@ -2214,7 +2225,14 @@ function PlannerApp() {
              recordSyncSuccess();
 
              if (cloudPlans.length === 0) {
-               const plansToMigrate = localPlansForUid.length > 0 ? localPlansForUid : anonymousPlans;
+               const shouldImportGuestPlans = shouldMigrateGuestPlansToAccount(
+                 localPlansForUid,
+                 cloudPlans,
+                 storage.hasPendingSyncFor(firebaseUser.uid, 'plans') || hasQueuedOperations(firebaseUser.uid),
+               );
+               const plansToMigrate = localPlansForUid.length > 0
+                 ? localPlansForUid
+                 : shouldImportGuestPlans ? anonymousPlans : [];
                if (plansToMigrate.length > 0) {
                  await cloudStorage.savePlans(firebaseUser.uid, plansToMigrate);
                  storage.savePlans(plansToMigrate, firebaseUser.uid, false);
@@ -2244,8 +2262,7 @@ function PlannerApp() {
                storage.saveSettings(anonymousSettingsFromStorage!, firebaseUser.uid, false);
              }
 
-             const storedPlans = storage.getPlans(firebaseUser.uid);
-             const localInitialPlans = storedPlans.length > 0 ? storedPlans : currentPlansFallback;
+             const localInitialPlans = storage.getPlans(firebaseUser.uid);
              const initialPlans = cloudPlans.length === 0
                ? mergePlans([], localInitialPlans)
                : reconcilePlans(localInitialPlans, cloudPlansForInitialState, getPendingPlanSyncOperations(firebaseUser.uid));
@@ -3348,7 +3365,21 @@ function PlannerApp() {
         }
       }
 
-      if (streakEncouragement) {
+      if (!activeUid && settingsRef.current.catEnabled !== false) {
+        setSpeechBubble({
+          id: `guest-login-${p.id}-${Date.now()}`,
+          text: t('catLoginToSave'),
+          status: 'complete',
+          resumeNews: false,
+          action: {
+            label: t('login'),
+            onClick: () => {
+              setActiveSettingsTab('account');
+              setIsSettingsOpen(true);
+            },
+          },
+        });
+      } else if (streakEncouragement) {
         showStreakSpeechBubble(streakEncouragement);
       } else {
         showSpeechBubbleText('complete', p.title || 'nhiệm vụ', p.id);
@@ -3992,28 +4023,6 @@ function PlannerApp() {
              <h1 className="text-lg font-black">{t('appName')}</h1>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2">
-             {!user && !authLoading && (
-               <Button 
-                 variant="outline" 
-                 size="sm" 
-                 className="flex border-[#107C41] text-[#107C41] hover:bg-[#107C41]/5 font-bold h-9 px-2 sm:px-3"
-                 onClick={async () => {
-                   setLoginLoading(true);
-                   try {
-                     await signInWithGoogle();
-                   } catch (e) {
-                     console.error(e);
-                   } finally {
-                     setLoginLoading(false);
-                   }
-                 }}
-                 disabled={loginLoading}
-               >
-                 {loginLoading ? <Loader2 className="w-4 h-4 sm:mr-2 animate-spin" /> : <LogIn className="w-4 h-4 sm:mr-2" />}
-                 <span className="hidden sm:inline">{t('signIn')}</span>
-                 <span className="sm:hidden text-[11px] font-bold">{t('login')}</span>
-               </Button>
-             )}
              <Button
                variant="ghost"
                size="icon"

@@ -105,6 +105,16 @@ export const getPendingPlanSyncOperations = (uid: string): SyncQueueItem[] => (
   getSyncQueue().filter((entry) => entry.uid === uid)
 );
 
+export const shouldMigrateGuestPlansToAccount = (
+  localAccountPlans: readonly Plan[],
+  cloudAccountPlans: readonly Plan[],
+  hasPendingAccountPlanSync = false,
+): boolean => (
+  !hasPendingAccountPlanSync
+  && localAccountPlans.length === 0
+  && cloudAccountPlans.length === 0
+);
+
 export const hasQueuedOperations = (uid: string): boolean => {
   return getPendingPlanSyncOperations(uid).length > 0;
 };

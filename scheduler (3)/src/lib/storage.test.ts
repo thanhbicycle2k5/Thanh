@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { defaultSettings, mergeSettingsChanges, mergeSettingsForSync, normalizeSettings } from './storage';
-import { clearQueuedOperation, enqueueSyncOperation, flushSyncQueue, getPendingPlanSyncOperations, getUnconfirmedLocalPlans, markPlanForSync, mergePlanChanges, mergePlans, reconcilePlans, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
+import { clearQueuedOperation, enqueueSyncOperation, flushSyncQueue, getPendingPlanSyncOperations, getUnconfirmedLocalPlans, markPlanForSync, mergePlanChanges, mergePlans, reconcilePlans, shouldMigrateGuestPlansToAccount, undoLatestPlanChanges, normalizePlanForStorage } from './sync';
 import { calculateStreak, getCompletedDayKeys } from './streak';
 import { Plan } from '../types';
 
@@ -22,6 +22,24 @@ test('invalid grid fields are normalized before rendering', () => {
   assert.equal(normalized.startMinute, 55);
   assert.equal(normalized.endMinute, 25);
   assert.equal(normalized.duration, 12);
+});
+
+test('guest tasks migrate only into an account without local, cloud, or pending tasks', () => {
+  const guestTask: Plan = {
+    id: 'guest-task',
+    title: 'Guest task',
+    date: '2026-12-30',
+    startHour: 9,
+    duration: 1,
+    color: 'yellow',
+  };
+  const accountTask: Plan = { ...guestTask, id: 'account-task' };
+
+  assert.equal(shouldMigrateGuestPlansToAccount([], []), true);
+  assert.equal(shouldMigrateGuestPlansToAccount([accountTask], []), false);
+  assert.equal(shouldMigrateGuestPlansToAccount([], [accountTask]), false);
+  assert.equal(shouldMigrateGuestPlansToAccount([], [], true), false);
+  assert.equal(shouldMigrateGuestPlansToAccount([], [guestTask], false), false);
 });
 
 test('phone and desktop preserve moved/completed task fields', () => {
