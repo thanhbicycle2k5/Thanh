@@ -707,7 +707,9 @@ function ScheduleGridComponent({
   const pendingPlanClick = React.useRef<{
     planId: string;
     timer: number;
+    clickCount: number;
     onSingleClick: () => void;
+    onDoubleClick: () => void;
   } | null>(null);
 
   React.useEffect(() => () => {
@@ -1173,7 +1175,11 @@ function ScheduleGridComponent({
         const pending = pendingPlanClick.current;
         window.clearTimeout(pending.timer);
         pendingPlanClick.current = null;
-        pending.onSingleClick();
+        if (pending.clickCount === 1) {
+          pending.onSingleClick();
+        } else {
+          pending.onDoubleClick();
+        }
       }
 
       if (existing) {
@@ -1212,34 +1218,57 @@ function ScheduleGridComponent({
         openExistingPlan();
       }
     };
+    const handleDoubleClick = () => {
+      if (existing.color === 'gray') {
+        setGrayTaskToResolve(existing);
+        return;
+      }
+
+      const nextColor = getColorForClickCount(existing.color, 2);
+      if (nextColor !== existing.color) {
+        onUpdatePlan({ ...existing, color: nextColor, isSkipped: false }, { suppressCompletionToast: true });
+      }
+    };
+    const resolvePendingClick = (pendingClick: NonNullable<typeof pendingPlanClick.current>) => {
+      if (pendingClick.clickCount === 1) {
+        pendingClick.onSingleClick();
+      } else {
+        pendingClick.onDoubleClick();
+      }
+    };
     const pending = pendingPlanClick.current;
     if (pending && pending.planId !== existing.id) {
       window.clearTimeout(pending.timer);
       pendingPlanClick.current = null;
-      pending.onSingleClick();
+      resolvePendingClick(pending);
     } else if (pending) {
       window.clearTimeout(pending.timer);
-      pendingPlanClick.current = null;
-      if (existing.color === 'gray') {
-        setGrayTaskToResolve(existing);
-      } else {
-        const nextColor = getColorForClickCount(existing.color, 2);
-        if (nextColor !== existing.color) {
-          onUpdatePlan({ ...existing, color: nextColor, isSkipped: false }, { suppressCompletionToast: true });
-        }
+      if (pending.clickCount === 2) {
+        pendingPlanClick.current = null;
+        onUpdatePlan({ id: existing.id, color: 'gray', isSkipped: true }, { suppressCompletionToast: true });
+        return;
       }
+
+      pending.clickCount = 2;
+      pending.timer = window.setTimeout(() => {
+        if (pendingPlanClick.current !== pending) return;
+        pendingPlanClick.current = null;
+        resolvePendingClick(pending);
+      }, 300);
       return;
     }
 
     const nextPending = {
       planId: existing.id,
       timer: 0,
+      clickCount: 1,
       onSingleClick: handleSingleClick,
+      onDoubleClick: handleDoubleClick,
     };
     nextPending.timer = window.setTimeout(() => {
       if (pendingPlanClick.current !== nextPending) return;
       pendingPlanClick.current = null;
-      nextPending.onSingleClick();
+      resolvePendingClick(nextPending);
     }, 300);
     pendingPlanClick.current = nextPending;
   }, [onUpdatePlan, plans, quickEditEnabled]);

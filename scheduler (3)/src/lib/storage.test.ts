@@ -787,6 +787,50 @@ test('newer local completion and skipped state win over stale cloud snapshots', 
   assert.equal(completedPlan.color, 'green');
 });
 
+test('an explicit skip of a completed task survives local and cloud plan merges', () => {
+  const completedPlan: Plan = {
+    id: 'completed-then-skipped',
+    title: 'Task',
+    date: '2026-10-19',
+    startHour: 9,
+    duration: 1,
+    color: 'green',
+    isSkipped: false,
+    updatedAt: '2026-10-20T10:00:00.000Z',
+    version: 2,
+  };
+  const skippedPlan: Plan = {
+    ...completedPlan,
+    color: 'gray',
+    isSkipped: true,
+    syncStatus: 'pending',
+    updatedAt: '2026-10-20T11:00:00.000Z',
+    version: 3,
+  };
+
+  const [mergedPlan] = mergePlans([completedPlan], [skippedPlan]);
+  assert.equal(mergedPlan.color, 'gray');
+  assert.equal(mergedPlan.isSkipped, true);
+
+  const mergedChanges = mergePlanChanges(completedPlan, skippedPlan, completedPlan);
+  assert.equal(mergedChanges.color, 'gray');
+  assert.equal(mergedChanges.isSkipped, true);
+
+  const [reconciledPlan] = reconcilePlans([skippedPlan], [completedPlan], [{
+    id: 'queued-skip',
+    uid: 'user',
+    planId: completedPlan.id,
+    type: 'update',
+    plan: skippedPlan,
+    basePlan: completedPlan,
+    timestamp: skippedPlan.updatedAt!,
+    updatedAt: skippedPlan.updatedAt!,
+    deviceId: 'offline-device',
+  }]);
+  assert.equal(reconciledPlan.color, 'gray');
+  assert.equal(reconciledPlan.isSkipped, true);
+});
+
 test('plan edits preserve fields updated by another device since the local snapshot', () => {
   const base: Plan = {
     id: 'cross-device-task',

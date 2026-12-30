@@ -2714,7 +2714,7 @@ function PlannerApp() {
   }, [getNotificationPermission, openNotificationSettings, handleUpdateSettings, clearAllScheduledNotifications]);
 
   const sendReminderNotification = React.useCallback(async (plan: Plan) => {
-    if (!settingsState.notificationsEnabled || plan.color === 'green') {
+    if (!settingsState.notificationsEnabled || plan.color === 'green' || plan.isSkipped) {
       return;
     }
 
@@ -2762,7 +2762,7 @@ function PlannerApp() {
     }
 
     plansRef.current.forEach((plan) => {
-      if (plan.color === 'green') {
+      if (plan.color === 'green' || plan.isSkipped) {
         return;
       }
       const notificationId = makeNotificationId(plan);
@@ -3298,6 +3298,11 @@ function PlannerApp() {
     if (!options?.skipUndo) captureUndoSnapshot();
     const oldPlan = plansRef.current.find(x => x.id === p.id);
     const isNewCompletion = Boolean(oldPlan && oldPlan.color !== 'green' && p.color === 'green');
+    const isNewSkip = Boolean(oldPlan && !oldPlan.isSkipped && p.isSkipped === true);
+    if (isNewSkip) {
+      void cancelScheduledNotificationById(makeNotificationId({ ...oldPlan, ...p }));
+    }
+
     let streakEncouragement: string | null = null;
     if (isNewCompletion) {
       void cancelScheduledNotificationById(makeNotificationId({ ...oldPlan, ...p }));
@@ -3405,7 +3410,7 @@ function PlannerApp() {
         }
       }
     }
-  }, [activeUid, captureUndoSnapshot, isOnline, recordSyncError, recordSyncSuccess, settingsState.notificationSound, t, showSpeechBubbleText, showStreakSpeechBubble]);
+  }, [activeUid, captureUndoSnapshot, isOnline, makeNotificationId, recordSyncError, recordSyncSuccess, settingsState.notificationSound, t, showSpeechBubbleText, showStreakSpeechBubble]);
 
   React.useEffect(() => {
     if (authLoading || syncing) return;

@@ -190,7 +190,11 @@ export const mergePlans = (localPlans: Plan[], remotePlans: Plan[]): Plan[] => {
       candidate.color !== 'green'
       && (candidate.syncStatus === 'pending' || candidate.serverUpdatedAt !== undefined)
     );
-    if (completedPlan && !explicitUncomplete) {
+    const explicitSkip = [current, plan].some((candidate) =>
+      candidate.isSkipped === true
+      && (candidate.syncStatus === 'pending' || candidate.serverUpdatedAt !== undefined)
+    );
+    if (completedPlan && !explicitUncomplete && !explicitSkip) {
       winner = {
         ...winner,
         color: 'green',
@@ -313,7 +317,9 @@ export const mergePlanChanges = (basePlan: Plan, updatedPlan: Plan, latestPlan: 
       : undefined;
   const explicitUncomplete = updatedPlan.color !== 'green'
     && (updatedPlan.syncStatus === 'pending' || updatedPlan.serverUpdatedAt !== undefined);
-  if (completedPlan && !explicitUncomplete) {
+  const explicitSkip = updatedPlan.isSkipped === true
+    && (updatedPlan.syncStatus === 'pending' || updatedPlan.serverUpdatedAt !== undefined);
+  if (completedPlan && !explicitUncomplete && !explicitSkip) {
     merged.color = 'green';
     merged.isSkipped = false;
   }
