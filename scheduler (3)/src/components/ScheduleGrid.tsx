@@ -273,6 +273,7 @@ const ScheduleCell = React.memo(function ScheduleCell({
       className={cn(
         "border p-0 relative group cursor-pointer transition-colors duration-150 border-border",
         plan ? COLOR_MAP[plan.color] : "hover:bg-transparent",
+        plan?.color === 'gray' && !plan.isSkipped && "ring-2 ring-inset ring-slate-300 dark:ring-white/80",
         isDropTarget && "ring-2 ring-inset ring-primary"
       )}
       style={{
@@ -1794,6 +1795,7 @@ function ScheduleGridComponent({
                             className={cn(
                               "group absolute z-10 flex cursor-grab touch-pan-x touch-pan-y select-none flex-col overflow-hidden rounded-sm border border-black/15 p-1 text-[9px] font-bold leading-tight shadow-sm md:text-[10px]",
                               COLOR_MAP[plan.color],
+                              plan.color === 'gray' && !plan.isSkipped && "ring-2 ring-inset ring-slate-300 dark:ring-white/80",
                               draggingPlanId === plan.id && "cursor-grabbing opacity-60",
                             )}
                             style={{
@@ -2409,6 +2411,7 @@ function ScheduleGridComponent({
           <DialogFooter className="flex-wrap gap-2 sm:justify-end">
             <Button
               type="button"
+              className="border border-[#5e972c] bg-[#92D050] text-black hover:bg-[#82c442]"
               onClick={() => {
                 if (!grayTaskToResolve) return;
                 void onUpdatePlan({ id: grayTaskToResolve.id, color: 'green', isSkipped: false });
@@ -2420,9 +2423,10 @@ function ScheduleGridComponent({
             <Button
               type="button"
               variant="outline"
+              className="border border-[#666] bg-[#7F7F7F] text-white line-through hover:bg-[#707070] hover:text-white"
               onClick={() => {
                 if (!grayTaskToResolve) return;
-                void onUpdatePlan({ id: grayTaskToResolve.id, isSkipped: true }, { suppressCompletionToast: true });
+                void onUpdatePlan({ id: grayTaskToResolve.id, color: 'gray', isSkipped: true }, { suppressCompletionToast: true });
                 setGrayTaskToResolve(null);
               }}
             >
@@ -2430,7 +2434,8 @@ function ScheduleGridComponent({
             </Button>
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
+              className="border-2 border-slate-300 bg-[#7F7F7F] text-white hover:bg-[#707070] hover:text-white"
               onClick={() => {
                 if (!grayTaskToResolve) return;
                 void onUpdatePlan({ id: grayTaskToResolve.id, color: 'gray', isSkipped: false }, { suppressCompletionToast: true });
