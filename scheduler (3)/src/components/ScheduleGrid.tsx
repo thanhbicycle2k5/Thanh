@@ -44,6 +44,7 @@ export type WeekDay = (typeof WEEK_DAYS)[number];
 type ScheduleViewMode = 'hourly' | 'professional';
 const SCHEDULE_VIEW_MODE_KEY = 'task2goal_schedule_view_mode_v1';
 const PROFESSIONAL_HOUR_HEIGHT = 64;
+const SCHEDULE_MODE_REVEAL_THRESHOLD_PX = 36;
 type ExportPreview = {
   dataUrl: string;
   objectUrl: string;
@@ -479,7 +480,7 @@ function ScheduleGridComponent({
       const deltaY = touch.clientY - touchStart.y;
       touchStart = null;
 
-      if (deltaY >= 18 && deltaY > deltaX) {
+      if (deltaY >= SCHEDULE_MODE_REVEAL_THRESHOLD_PX && deltaY > deltaX) {
         setIsScheduleModeVisible(true);
       } else if (deltaY <= -18 && -deltaY > deltaX) {
         setIsScheduleModeVisible(false);
