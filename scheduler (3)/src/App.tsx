@@ -1816,7 +1816,6 @@ function PlannerApp() {
     }
 
     setSyncing(true);
-    let syncedAny = false;
     try {
       await flushSyncQueue(
         uid,
@@ -1890,12 +1889,7 @@ function PlannerApp() {
       setPlans(syncedPlans);
       setWeekMetas(mergedMetas);
       setSettings(normalizeSettings(syncedSettings));
-      syncedAny = true;
-
-      if (syncedAny) {
-        recordSyncSuccess();
-        toast.success(t('offlineSyncRestored'));
-      }
+      recordSyncSuccess();
     } catch (error) {
       recordSyncError(error);
       console.warn('Pending sync failed:', error);
@@ -1903,7 +1897,7 @@ function PlannerApp() {
       setSyncing(false);
       syncInFlightRef.current = false;
     }
-  }, [recordSyncError, recordSyncSuccess, t]);
+  }, [recordSyncError, recordSyncSuccess]);
 
   const resetAppStateForGuest = React.useCallback((options?: { preserveAnonymousStorage?: boolean }) => {
     const preserveAnonymousStorage = options?.preserveAnonymousStorage ?? false;
@@ -2237,7 +2231,6 @@ function PlannerApp() {
                if (plansToMigrate.length > 0) {
                  await cloudStorage.savePlans(firebaseUser.uid, plansToMigrate);
                  storage.savePlans(plansToMigrate, firebaseUser.uid, false);
-                 toast.success(t('dataSynced'));
                }
              }
              const cloudPlansForInitialState = cloudPlans.length === 0
