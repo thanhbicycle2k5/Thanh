@@ -26,7 +26,7 @@ const guideContent = {
         steps: [
           'Nhấn đúp vào task để đánh dấu hoàn thành; task sẽ chuyển sang màu xanh.',
           'Nhấn đúp task màu xanh một lần nữa để đưa task về màu vàng.',
-          'Với task màu xám, nhấn đúp để chọn Hoàn thành hoặc Không thực hiện.',
+          'Với task quá hạn màu xám, nhấn đúp rồi chọn Hoàn thành hoặc Không thực hiện; chọn Không thực hiện sẽ gạch ngang task.',
         ],
       },
       {
@@ -98,7 +98,7 @@ const guideContent = {
         steps: [
           'Double-click a task to mark it complete; it turns green.',
           'Double-click a green task again to change it back to yellow.',
-          'For a gray task, double-click it to choose Completed or Not performed.',
+          'For an overdue gray task, double-click it and choose Completed or Not performed; choosing Not performed crosses it out.',
         ],
       },
       {
