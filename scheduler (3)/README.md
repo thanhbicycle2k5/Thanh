@@ -56,19 +56,6 @@ The offline quiz pack is derived from the [Open Trivia Database](https://opentdb
 
 To refresh the pack from OpenTDB, run `node scripts/download-open-trivia-pack.mjs 1000` from this project directory. Existing Vietnamese translations are retained for matching questions and answer choices; newly downloaded content has no translation until one is added. The API rate limit means downloading a large pack takes a few minutes.
 
-## Scheduly AI
+## Cat Guide
 
-The Scheduly AI popup uses OpenRouter's `openrouter/free` router through the server-side `/api/scheduly-ai` function. The settings label is "Free online AI" ("AI trực tuyến miễn phí"); it is not Gemini and it never configures a paid model or paid fallback.
-
-Set these Vercel Environment Variables for the deployed API:
-
-- `OPENROUTER_API_KEY`: OpenRouter key, stored only on the server.
-- AI does not require Scheduly Google sign-in and never receives Google credentials or tokens. The API allows up to 20 routed AI requests per client IP per UTC day per warm server instance; dictionary lookups and simple task counts do not consume this limit. Vercel serverless memory is best-effort, so a shared persistent rate-limit store would be needed for a strict global quota.
-
-When the free model pool or quota is unavailable, Scheduly shows a friendly unavailable message and the rest of the app continues to work. Task context is reduced to a small set of relevant task titles, dates, times, durations, and completion state.
-
-### Android native AI app
-
-The browser-based WebGPU provider is experimental. For native on-device inference, use the companion app in `../android-app`, which wraps the deployed Scheduly site and serves chat requests through `llama.rn`/llama.cpp. The app downloads the Apache-2.0 SmolLM3 3B Q4_K_M GGUF (about 1.9 GB) into its private storage on first use, then reuses it on later launches. Build a custom Android development/release binary; Expo Go cannot load llama.cpp native code.
-
-Set `EXPO_PUBLIC_SCHEDULY_URL` at build time if the app should open a different deployed Scheduly origin. Native chat runs locally and is not sent to the cloud AI endpoint.
+Double-click the cat mascot to open the Task2Goal guide. Select a numbered section to view its step-by-step instructions; the list scrolls when needed. Until acknowledged, the cat repeats a five-second reminder when the app is opened. Select “Mình biết rồi” to dismiss it permanently on the current browser.

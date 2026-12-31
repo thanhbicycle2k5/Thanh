@@ -94,7 +94,7 @@ import { BackgroundCustomizer } from './components/BackgroundCustomizer';
 import { CelebrationEffect } from './components/CelebrationEffect';
 import { StreakSplash } from './components/StreakSplash';
 import { ClockTimerTab } from './components/ClockTimerTab';
-import { SchedulyChat } from './components/SchedulyChat';
+import { CatGuide } from './components/CatGuide';
 import { NewsPanel } from './components/NewsPanel';
 import { getRandomCatQuote } from './data/catQuotes';
 import { getRandomCatGreeting, shouldShowCatGreeting } from './data/catGreetings';
@@ -139,6 +139,7 @@ const LazyQuizGame = React.lazy(() => import('./components/QuizGame').then(({ Qu
 const LazyCosmicJourney = React.lazy(() => import('./components/CosmicJourney').then(({ CosmicJourney }) => ({ default: CosmicJourney })));
 const CAT_APP_VISITED_KEY = 'scheduly_cat_app_visited_v1';
 const CAT_LAST_GREETING_AT_KEY = 'scheduly_cat_last_greeting_at_v1';
+const CAT_GUIDE_TIP_ACKNOWLEDGED_KEY = 'task2goal_cat_guide_tip_acknowledged_v1';
 
 const uploadUnconfirmedLocalPlans = async (uid: string, localPlans: Plan[], cloudPlans: Plan[]): Promise<Plan[]> => {
   const pendingPlanIds = new Set(getPendingPlanSyncOperations(uid).map((operation) => operation.planId));
@@ -744,7 +745,7 @@ function PlannerApp() {
   const lastNewsResumptionIdRef = React.useRef<number | undefined>(undefined);
   const lastNewsReminderDialogueIdRef = React.useRef<number | undefined>(undefined);
   const [catPosition, setCatPosition] = React.useState<{ left: number; top: number } | null>(null);
-  const [isSchedulyChatOpen, setIsSchedulyChatOpen] = React.useState(false);
+  const [isCatGuideOpen, setIsCatGuideOpen] = React.useState(false);
   const [localAIStatus, setLocalAIStatus] = React.useState<'LOCAL_AI_AVAILABLE' | 'LOCAL_AI_MODEL_NOT_INSTALLED' | 'LOCAL_AI_UNAVAILABLE' | 'CHECKING'>('CHECKING');
   const [onDeviceAIProgress, setOnDeviceAIProgress] = React.useState<{ progress: number; text: string } | null>(null);
   const [onDeviceAIReady, setOnDeviceAIReady] = React.useState(false);
@@ -2385,6 +2386,7 @@ function PlannerApp() {
     status: SchedulyStatus = 'complete',
     id: string = crypto.randomUUID(),
     resumeNews = true,
+    action?: { label: string; onClick: () => void },
   ) => {
     if (settingsRef.current.catEnabled === false) return;
     setSpeechBubble({
@@ -2393,6 +2395,7 @@ function PlannerApp() {
       status,
       resumeNews: resumeNews
         && settingsRef.current.catNewsEnabled !== false,
+      action,
     });
   }, []);
 
@@ -2411,6 +2414,40 @@ function PlannerApp() {
 
   const showAppGreeting = React.useCallback((returning: boolean) => {
     if (settingsRef.current.catEnabled === false || speechBubbleRef.current) return;
+    let guideTipAcknowledged = false;
+    try {
+      guideTipAcknowledged = window.localStorage.getItem(CAT_GUIDE_TIP_ACKNOWLEDGED_KEY) === 'true';
+    } catch (error) {
+      console.warn('Unable to read the cat guide tip acknowledgement:', error);
+    }
+    if (!guideTipAcknowledged) {
+      const now = Date.now();
+      try {
+        window.localStorage.setItem(CAT_APP_VISITED_KEY, 'true');
+      } catch (error) {
+        console.warn('Unable to save the cat guide visit marker:', error);
+      }
+      const isVietnamese = settingsRef.current.language === 'vi';
+      showCatSpeechBubble(
+        isVietnamese
+          ? 'Vuốt ve mèo bằng cách chạm hai lần liên tiếp để mở hướng dẫn Task2Goal nhé!'
+          : 'Pet me with two quick taps to open the Task2Goal guide!',
+        'complete',
+        `cat-guide-first-use-${now}`,
+        false,
+        {
+          label: isVietnamese ? 'Mình biết rồi' : 'Got it',
+          onClick: () => {
+            try {
+              window.localStorage.setItem(CAT_GUIDE_TIP_ACKNOWLEDGED_KEY, 'true');
+            } catch (error) {
+              console.warn('Unable to save the cat guide tip acknowledgement:', error);
+            }
+          },
+        },
+      );
+      return;
+    }
     if (!hasLoadedCatGreetingAtRef.current) {
       try {
         const savedTimestamp = window.localStorage.getItem(CAT_LAST_GREETING_AT_KEY);
@@ -2603,7 +2640,7 @@ function PlannerApp() {
       window.clearTimeout(catClickTimeoutRef.current);
       catClickTimeoutRef.current = null;
     }
-    setIsSchedulyChatOpen(true);
+    setIsCatGuideOpen(true);
   }, []);
 
   const handleCatSwipeLeft = React.useCallback(() => {
@@ -4900,15 +4937,12 @@ function PlannerApp() {
         
       </div>
 
-      <SchedulyChat
-        open={isSchedulyChatOpen}
-        onClose={() => setIsSchedulyChatOpen(false)}
+      <CatGuide
+        open={isCatGuideOpen}
+        onClose={() => setIsCatGuideOpen(false)}
         theme={settingsState.theme}
         language={settingsState.language}
         catColor={settingsState.catColor ?? 'yellow'}
-        plans={plans}
-        aiProvider={settingsState.aiProvider ?? 'auto'}
-        localAIModel={settingsState.localAIModel ?? LOCAL_AI_MODEL}
       />
 
       <CelebrationEffect trigger={showCelebration} count={20} />
